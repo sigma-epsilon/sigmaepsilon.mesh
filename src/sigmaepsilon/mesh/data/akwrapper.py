@@ -188,25 +188,28 @@ class AkWrapper(Wrapper):
             Default is None.
         """
         db = self.db
-        res = None
+        return {f: db[f] for f in self._select_fields(*args, fields=fields)}
 
-        if fields is None:
-            fields = []
+    def _select_fields(
+        self, *args, fields: Iterable[str] | NoneType = None
+    ) -> Iterable[str]:
+        """
+        Returns the names of the selected fields, or the names of all fields if
+        nothing is selected. Raises a `KeyError` for unknown names.
+        """
+        selected = [] if fields is None else list(fields)
+        selected.extend(args)
 
-        fields.extend(args)
+        available = self.db.fields
 
-        if len(fields) == 0:
-            fields = db.fields
+        if len(selected) == 0:
+            return available
 
-        res = {}
-
-        for f in fields:
-            if f in db.fields:
-                res[f] = db[f]
-            else:
+        for f in selected:
+            if f not in available:
                 raise KeyError(f"Field {f} not found.")
 
-        return res
+        return selected
 
     def to_list(self, *args, fields: Iterable[str] | NoneType = None) -> list:
         """
@@ -221,26 +224,10 @@ class AkWrapper(Wrapper):
             A list of keys that might identify data in a database.
             Default is None.
         """
-        db = self.db
-        res = None
+        if fields is None and len(args) == 0:
+            return self.db.to_list()
 
-        if fields is None:
-            if len(args) > 0:
-                fields = []
-
-        if isinstance(fields, Iterable):
-            fields.extend(args)
-            db_ = {}
-            for f in fields:
-                if f in db.fields:
-                    db_[f] = db[f]
-                else:
-                    raise KeyError(f"Field {f} not found.")
-
-            res = AkWrapper(fields=db_).to_list()
-        else:
-            res = db.to_list()
-        return res
+        return self.to_akrecord(*args, fields=fields).to_list()
 
     def __len__(self) -> int:
         return len(self._wrapped)

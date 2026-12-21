@@ -3,8 +3,8 @@ Section 2.5 of the data model proposal: block metadata and configuration live
 in ad hoc places.
 
 Most tests pin today's behaviour, which P6 (block configuration) changes. The
-test for ``pvplot`` removing the stored colour asserts the target behaviour of a
-bug and is a strict ``xfail`` until P1.6.
+test for ``pvplot`` removing the stored colour asserts the correct behaviour,
+the bug is fixed by P1.6.
 """
 
 import numpy as np
@@ -71,7 +71,6 @@ def test_linedata_defaults_live_in_instance_state():
     }
 
 
-@pytest.mark.xfail(strict=True, reason="pvplot pops from the stored config, P1.6")
 def test_plotting_with_scalars_keeps_the_stored_colour(mixed_mesh: PolyData):
     pytest.importorskip("pyvista")
     block = mixed_mesh["Beams"]

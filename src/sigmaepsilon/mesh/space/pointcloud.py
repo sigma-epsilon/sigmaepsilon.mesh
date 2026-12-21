@@ -270,7 +270,9 @@ class PointCloud(Vector):
 
         Returns
         -------
-        int
+        int or numpy.ndarray
+            The position of the point in the point cloud, or an array of positions
+            if there is more than one target.
         """
         if not isinstance(p, Vector):
             p = np.array(p)
@@ -295,9 +297,14 @@ class PointCloud(Vector):
 
         Returns
         -------
-        int
+        int or numpy.ndarray
+            The position of the point in the point cloud, or an array of positions
+            if there is more than one target.
         """
         if not isinstance(p, Vector):
+            p = np.array(p)
+            if frame is None:
+                frame = self._frame_cls_(dim=p.shape[-1])
             p = Vector(p, frame=frame)
         return index_of_furthest_point(self.show(), p.show())
 
@@ -317,7 +324,10 @@ class PointCloud(Vector):
 
         Returns
         -------
-        `~sigmaepsilon.mesh.space.point.Point`
+        :class:`~sigmaepsilon.mesh.space.point.Point` or :class:`PointCloud`
+            A point if there is one target, a point cloud with one point per
+            target if there are more. The indices of the result refer to the
+            top level array, the same way as after slicing.
         """
         id = self.index_of_closest(p, frame)
         arr = self._array[id, :]
@@ -328,11 +338,11 @@ class PointCloud(Vector):
         if isinstance(id, int):
             return Point(arr, frame=self.frame, id=id, gid=gid)
         else:
-            return PointCloud(arr, frame=self.frame, inds=id)
+            return PointCloud(arr, frame=self.frame, inds=gid)
 
     def furthest(self, p: VectorLike, frame: FrameLike = None) -> Point:
         """
-        Returns the point being closest to `p`.
+        Returns the point being furthest from `p`.
 
         Parameters
         ----------
@@ -346,7 +356,10 @@ class PointCloud(Vector):
 
         Returns
         -------
-        `~sigmaepsilon.mesh.space.point.Point`
+        :class:`~sigmaepsilon.mesh.space.point.Point` or :class:`PointCloud`
+            A point if there is one target, a point cloud with one point per
+            target if there are more. The indices of the result refer to the
+            top level array, the same way as after slicing.
         """
         id = self.index_of_furthest(p, frame)
         arr = self._array[id, :]
@@ -357,7 +370,7 @@ class PointCloud(Vector):
         if isinstance(id, int):
             return Point(arr, frame=self.frame, id=id, gid=gid)
         else:
-            return PointCloud(arr, frame=self.frame, inds=id)
+            return PointCloud(arr, frame=self.frame, inds=gid)
 
     def show(self, target: FrameLike = None, *args, **kwargs) -> ndarray:
         """

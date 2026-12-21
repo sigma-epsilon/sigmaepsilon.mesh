@@ -346,16 +346,18 @@ class CellData(Generic[PolyDataLike, PointDataLike], AkWrapper, ABC_AkWrapper):
         Parameters
         ----------
         factors: numpy.ndarray
-            A 3d float array. The length of the array must equal the number
-            pf cells in the block.
+            A float array with one row per cell and one column per node of the
+            cells. The rows either belong to the cells of the block, or to all the
+            cells of the mesh. In the latter case, the rows of the block are
+            selected using the global indices of its cells.
         key: str, Optional
             A key used to store the values in the database. This makes you able
             to use more nodal distribution strategies in one model.
             If not specified, a default key is used.
         """
         if key is None:
-            key = self.__class__._attr_map_[self._dbkey_ndf_]
+            key = self._dbkey_ndf_
         if len(factors) != len(self._wrapped):
-            self._wrapped[key] = factors[self._wrapped.id]
+            self._wrapped[key] = factors[self.id]
         else:
             self._wrapped[key] = factors

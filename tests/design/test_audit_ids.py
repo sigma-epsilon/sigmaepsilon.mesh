@@ -42,3 +42,24 @@ def test_joining_a_tree_rewrites_the_stored_ids(mixed_mesh: PolyData):
     other["Beams"] = beams
 
     assert np.all(beams.cd.id == np.arange(3, 10))
+
+
+def test_ids_are_unique_after_renumbering(mixed_mesh: PolyData):
+    # the queue of the manager has the ids of the deleted block
+    del mixed_mesh["Solids"]
+    mixed_mesh.to_standard_form()
+    frame = CartesianFrame(dim=3)
+
+    mixed_mesh["New"] = PolyData(H8(topo=np.arange(8).reshape(1, 8), frames=frame))
+
+    assert np.all(mixed_mesh["Beams"].cd.id == np.arange(7))
+    assert np.all(mixed_mesh["New"].cd.id == [7])
+
+
+def test_block_with_ids_set_by_the_user_can_leave(mixed_mesh: PolyData):
+    beams = mixed_mesh["Beams"]
+    beams.cd.db.id = np.arange(100, 107)
+
+    del mixed_mesh["Beams"]
+
+    assert mixed_mesh.cim.queue == []
