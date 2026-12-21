@@ -15,6 +15,7 @@ from numpy import ndarray
 from sigmaepsilon.math.linalg import ReferenceFrame as FrameLike
 from sigmaepsilon.math.linalg.sparse import csr_matrix
 
+from .._deprecation import deprecated_names
 from .geometry import GeometryProtocol
 from ..space import CartesianFrame
 from ..topoarray import TopologyArray
@@ -25,6 +26,10 @@ __all__ = [
     "CellDataProtocol",
     "PolyCellProtocol",
     "PolyDataProtocol",
+    "PolyDataT",
+    "PointDataT",
+    "CellDataT",
+    # deprecated
     "PolyDataLike",
     "PointDataLike",
     "CellDataLike",
@@ -32,10 +37,19 @@ __all__ = [
 ]
 
 
-PolyDataLike = TypeVar("PolyDataLike", bound="PolyDataProtocol", covariant=True)
-PointDataLike = TypeVar("PointDataLike", bound="PointDataProtocol", covariant=True)
-CellDataLike = TypeVar("CellDataLike", bound="CellDataProtocol", covariant=True)
-PolyCellLike = TypeVar("PolyCellLike", bound="PolyCellProtocol", covariant=True)
+PointDataT = TypeVar("PointDataT", bound="PointDataProtocol")
+CellDataT = TypeVar("CellDataT", bound="CellDataProtocol")
+PolyDataT = TypeVar("PolyDataT", bound="PolyDataProtocol")
+
+__getattr__ = deprecated_names(
+    __name__,
+    {
+        "PolyDataLike": ("sigmaepsilon.mesh.typing", "PolyDataT"),
+        "PointDataLike": ("sigmaepsilon.mesh.typing", "PointDataT"),
+        "CellDataLike": ("sigmaepsilon.mesh.typing", "CellDataT"),
+        "PolyCellLike": ("sigmaepsilon.mesh.typing", "CellDataT"),
+    },
+)
 
 
 @runtime_checkable
@@ -67,7 +81,7 @@ class PointDataProtocol(Protocol):  # pragma: no cover
 
 
 @runtime_checkable
-class CellDataProtocol(Generic[PolyDataLike, PointDataLike], Protocol):
+class CellDataProtocol(Generic[PolyDataT, PointDataT], Protocol):
     """
     A generic protocol class for storing cell-related data in a mesh.
     """
@@ -90,11 +104,11 @@ class CellDataProtocol(Generic[PolyDataLike, PointDataLike], Protocol):
         ...
 
     @property
-    def pointdata(self) -> PointDataLike:
+    def pointdata(self) -> PointDataT:
         """Returns the hosting pointdata."""
 
     @property
-    def container(self) -> PolyDataLike:
+    def container(self) -> PolyDataT:
         """Returns the container object of the block."""
 
     @property
@@ -116,8 +130,8 @@ class CellDataProtocol(Generic[PolyDataLike, PointDataLike], Protocol):
 
 @runtime_checkable
 class PolyCellProtocol(
-    CellDataProtocol[PolyDataLike, PointDataLike],
-    Generic[PolyDataLike, PointDataLike],
+    CellDataProtocol[PolyDataT, PointDataT],
+    Generic[PolyDataT, PointDataT],
     Protocol,
 ):  # pragma: no cover
     """
@@ -128,14 +142,14 @@ class PolyCellProtocol(
     Geometry: ClassVar[GeometryProtocol]
 
     @property
-    def db(self) -> CellDataProtocol[PolyDataLike, PointDataLike]:
+    def db(self) -> CellDataProtocol[PolyDataT, PointDataT]:
         """
         Returns the database of the block.
         """
         ...
 
     @db.setter
-    def db(self, value: CellDataProtocol[PolyDataLike, PointDataLike]) -> None:
+    def db(self, value: CellDataProtocol[PolyDataT, PointDataT]) -> None:
         """
         Sets the database of the block.
         """
@@ -188,7 +202,7 @@ class PolyCellProtocol(
 
 @runtime_checkable
 class PolyDataProtocol(
-    Generic[PointDataLike, PolyCellLike], Protocol
+    Generic[PointDataT, CellDataT], Protocol
 ):  # pragma: no cover
     """A generic protocol class for polygonal mesh containers."""
 
@@ -197,20 +211,20 @@ class PolyDataProtocol(
         """Ought to return the frame of the attached pointdata"""
 
     @property
-    def pointdata(self) -> PointDataLike:
+    def pointdata(self) -> PointDataT:
         """Ought to return the attached pointdata."""
         ...
 
     @property
-    def celldata(self) -> PolyCellLike:
+    def celldata(self) -> CellDataT:
         """Ought to return the attached celldata."""
         ...
 
-    def root(self: PolyDataLike, *args, **kwargs) -> PolyDataLike:
+    def root(self: PolyDataT, *args, **kwargs) -> PolyDataT:
         """Ought to return the top level container."""
         ...
 
-    def source(self: PolyDataLike, *args, **kwargs) -> Union[PolyDataLike, None]:
+    def source(self: PolyDataT, *args, **kwargs) -> Union[PolyDataT, None]:
         """Ought to return the object that holds onto point data."""
         ...
 
@@ -229,13 +243,13 @@ class PolyDataProtocol(
         """
         ...
 
-    def pointblocks(self: PolyDataLike, *args, **kwargs) -> Iterable[PolyDataLike]:
+    def pointblocks(self: PolyDataT, *args, **kwargs) -> Iterable[PolyDataT]:
         """
         Ought to return PolyData blocks with attached PointData.
         """
         ...
 
-    def cellblocks(self: PolyDataLike, *args, **kwargs) -> Iterable[PolyDataLike]:
+    def cellblocks(self: PolyDataT, *args, **kwargs) -> Iterable[PolyDataT]:
         """
         Ought to return PolyData blocks with attached CellData.
         """

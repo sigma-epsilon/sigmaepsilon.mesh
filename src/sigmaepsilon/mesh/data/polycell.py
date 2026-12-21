@@ -22,14 +22,17 @@ from sigmaepsilon.math.linalg import ReferenceFrame as FrameLike
 from sigmaepsilon.math.utils import to_range_1d
 from sigmaepsilon.math.linalg.sparse import csr_matrix
 
+from .._deprecation import deprecated_names
 from ..typing import (
-    ABC_PolyCell,
     PolyDataProtocol,
     PointDataProtocol,
     GeometryProtocol,
     CellDataProtocol,
+    PointDataT,
+    PolyDataT,
 )
 from .celldata import CellData
+from .meta import DataMeta
 from ._state import deepcopy_from_state
 from ..space import PointCloud, CartesianFrame
 from ..utils import (
@@ -79,14 +82,20 @@ if __haspyvista__:
 
 IndexExpression = type(np.s_)  # numpy.lib.index_tricks was removed in NumPy 2
 MapLike = Union[ndarray, MutableMapping]
-PointDataLike = TypeVar("PointDataLike", bound=PointDataProtocol)
-MeshDataLike = TypeVar("MeshDataLike", bound=PolyDataProtocol)
 T = TypeVar("T", bound="PolyCell")
 
 __all__ = ["PolyCell"]
 
+__getattr__ = deprecated_names(
+    __name__,
+    {
+        "PointDataLike": ("sigmaepsilon.mesh.typing", "PointDataT"),
+        "MeshDataLike": ("sigmaepsilon.mesh.typing", "PolyDataT"),
+    },
+)
 
-class PolyCell(Generic[MeshDataLike, PointDataLike], ABC_PolyCell):
+
+class PolyCell(Generic[PolyDataT, PointDataT], metaclass=DataMeta):
     """
     A subclass of :class:`~sigmaepsilon.mesh.data.celldata.CellData` as a base class
     for all cell containers. The class should not be used directly, the main purpose
@@ -94,16 +103,17 @@ class PolyCell(Generic[MeshDataLike, PointDataLike], ABC_PolyCell):
     """
 
     label: ClassVar[Optional[str]] = None
+    base_label: ClassVar[Optional[str]] = None
     Geometry: ClassVar[GeometryProtocol]
 
-    data_class: ClassVar[type] = CellData[MeshDataLike, PointDataLike]
+    data_class: ClassVar[type] = CellData[PolyDataT, PointDataT]
 
     def __init__(
         self,
         *args,
-        db: Optional[Union[CellData[MeshDataLike, PointDataLike], None]] = None,
-        pointdata: Optional[Union[PointDataLike, None]] = None,
-        container: Optional[Union[MeshDataLike, None]] = None,
+        db: Optional[Union[CellData[PolyDataT, PointDataT], None]] = None,
+        pointdata: Optional[Union[PointDataT, None]] = None,
+        container: Optional[Union[PolyDataT, None]] = None,
         **kwargs,
     ):
         if db is None:
@@ -117,21 +127,21 @@ class PolyCell(Generic[MeshDataLike, PointDataLike], ABC_PolyCell):
         super().__init__()
 
     @property
-    def db(self) -> CellDataProtocol[MeshDataLike, PointDataLike]:
+    def db(self) -> CellDataProtocol[PolyDataT, PointDataT]:
         """
         Returns the database of the block.
         """
         return self._db
 
     @db.setter
-    def db(self, value: CellDataProtocol[MeshDataLike, PointDataLike]) -> None:
+    def db(self, value: CellDataProtocol[PolyDataT, PointDataT]) -> None:
         """
         Sets the database of the block.
         """
         self._db = value
 
     @property
-    def pointdata(self) -> PointDataLike:
+    def pointdata(self) -> PointDataT:
         """
         Returns the hosting point database. This is what
         the topology of the cells are referring to.
@@ -139,7 +149,7 @@ class PolyCell(Generic[MeshDataLike, PointDataLike], ABC_PolyCell):
         return self._pointdata
 
     @pointdata.setter
-    def pointdata(self, value: PointDataLike) -> None:
+    def pointdata(self, value: PointDataT) -> None:
         """
         Sets the hosting point database. This is what
         the topology of the cells are referring to.
@@ -150,7 +160,7 @@ class PolyCell(Generic[MeshDataLike, PointDataLike], ABC_PolyCell):
         self._pointdata = value
 
     @property
-    def pd(self) -> PointDataLike:
+    def pd(self) -> PointDataT:
         """
         Returns the attached point database. This is what
         the topology of the cells are referring to.
@@ -158,21 +168,21 @@ class PolyCell(Generic[MeshDataLike, PointDataLike], ABC_PolyCell):
         return self.pointdata
 
     @pd.setter
-    def pd(self, value: PointDataLike) -> None:
+    def pd(self, value: PointDataT) -> None:
         """
         Sets the attached pointdata.
         """
         self.pointdata = value
 
     @property
-    def container(self) -> MeshDataLike:
+    def container(self) -> PolyDataT:
         """
         Returns the container of the block.
         """
         return self._container
 
     @container.setter
-    def container(self, value: MeshDataLike) -> None:
+    def container(self, value: PolyDataT) -> None:
         """
         Sets the container of the block.
         """
@@ -180,7 +190,7 @@ class PolyCell(Generic[MeshDataLike, PointDataLike], ABC_PolyCell):
             raise TypeError("'value' must be a PolyData instance")
         self._container = value
 
-    def root(self) -> MeshDataLike:
+    def root(self) -> PolyDataT:
         """
         Returns the top level container of the model the block is
         the part of.
@@ -188,7 +198,7 @@ class PolyCell(Generic[MeshDataLike, PointDataLike], ABC_PolyCell):
         c = self.container
         return None if c is None else c.root
 
-    def source(self) -> MeshDataLike:
+    def source(self) -> PolyDataT:
         """
         Retruns the source of the cells. This is the PolyData block
         that stores the PointData object the topology of the cells

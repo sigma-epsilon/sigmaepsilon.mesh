@@ -71,6 +71,8 @@ class TriMesh(PolyData):
     :class:`~sigmaepsilon.mesh.space.frame.CartesianFrame`
     """
 
+    label = "TriMesh"
+
     def axes(self) -> np.ndarray:
         """
         Returns the normalized coordinate frames of triangles as a 3d numpy array.

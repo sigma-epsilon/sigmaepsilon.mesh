@@ -11,6 +11,8 @@ __all__ = ["LineData"]
 class LineData(PolyData):
     """Data class for 1d cells."""
 
+    label = "LineData"
+
     def _init_config_(self):
         super()._init_config_()
         key = self.__class__._pv_config_key_

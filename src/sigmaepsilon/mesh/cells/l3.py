@@ -15,6 +15,8 @@ class L3(PolyCell):
     Class for 3-node line segments.
     """
 
+    label = "L3"
+
     class Geometry(PolyCellGeometry1d):
         number_of_nodes = 3
         vtk_cell_id = 21

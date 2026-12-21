@@ -1,4 +1,4 @@
-from typing import Union, Iterable, Generic, TypeVar, Optional
+from typing import Union, Iterable, Generic, Optional
 from types import NoneType
 
 import numpy as np
@@ -9,18 +9,24 @@ from sigmaepsilon.math import atleast3d, repeat
 from sigmaepsilon.math.linalg import ReferenceFrame
 
 from .akwrapper import AkWrapper
-from ..typing import PolyDataProtocol, PointDataProtocol
-from ..typing.abcakwrapper import ABC_AkWrapper
+from .meta import DataMeta
+from .._deprecation import deprecated_names
+from ..typing import PolyDataT, PointDataT
 from .akwrapper import AwkwardLike
 
-PointDataLike = TypeVar("PointDataLike", bound=PointDataProtocol)
-PolyDataLike = TypeVar("PolyDataLike", bound=PolyDataProtocol)
+__getattr__ = deprecated_names(
+    __name__,
+    {
+        "PointDataLike": ("sigmaepsilon.mesh.typing", "PointDataT"),
+        "PolyDataLike": ("sigmaepsilon.mesh.typing", "PolyDataT"),
+    },
+)
 
 
 __all__ = ["CellData"]
 
 
-class CellData(Generic[PolyDataLike, PointDataLike], AkWrapper, ABC_AkWrapper):
+class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
     """
     A class to handle data related to the cells of a polygonal mesh.
 

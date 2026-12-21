@@ -7,6 +7,7 @@ from typing import (
     Iterable,
     Tuple,
     Any,
+    ClassVar,
     Generic,
     Optional,
     Callable,
@@ -33,14 +34,15 @@ from sigmaepsilon.math import atleast1d, minmax
 from ..typing import (
     PolyDataProtocol as PDP,
     PolyCellProtocol,
-    PolyDataLike,
-    PointDataLike,
-    PolyCellLike,
+    PolyDataT,
+    PointDataT,
+    CellDataT,
 )
 
 from .akwrapper import AkWrapper
 from ._state import deepcopy_from_state
 from .pointdata import PointData
+from .registry import containers
 from .polycell import PolyCell
 from .polycell import PolyCell
 from ..space import CartesianFrame, PointCloud
@@ -76,7 +78,7 @@ VectorLike = Union[Vector, ndarray]
 __all__ = ["PolyData"]
 
 
-class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLike]):
+class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
     """
     A class to handle complex polygonal meshes.
 
@@ -138,11 +140,18 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
     :class:`~sigmaepsilon.mesh.data.celldata.CellData`
     """
 
+    label: ClassVar[str | None] = "PolyData"
+    base_label: ClassVar[str | None] = None
+
     _point_array_class_ = PointCloud
     _point_class_ = PointData
     _frame_class_ = CartesianFrame
     _pv_config_key_ = ("pv", "default")
     _k3d_config_key_ = ("k3d", "default")
+
+    def __init_subclass__(cls, **kwargs) -> NoneType:
+        super().__init_subclass__(**kwargs)
+        containers.register(cls)
 
     def __init__(
         self,
@@ -267,10 +276,10 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         # the items only, without the attributes that hold the data.
         return copyreg.__newobj__, (type(self),), self.__getstate__()
 
-    def __deepcopy__(self: PolyDataLike, memo: dict) -> PolyDataLike:
+    def __deepcopy__(self: PolyDataT, memo: dict) -> PolyDataT:
         return deepcopy_from_state(self, memo)
 
-    def __copy__(self: PolyDataLike) -> PolyDataLike:
+    def __copy__(self: PolyDataT) -> PolyDataT:
         result = type(self)()
 
         # self
@@ -309,13 +318,13 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
 
         return result
 
-    def copy(self: PolyDataLike) -> PolyDataLike:
+    def copy(self: PolyDataT) -> PolyDataT:
         """
         Returns a shallow copy.
         """
         return copy(self)
 
-    def deepcopy(self: PolyDataLike) -> PolyDataLike:
+    def deepcopy(self: PolyDataT) -> PolyDataT:
         """
         Returns a deep copy.
 
@@ -326,11 +335,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         """
         return deepcopy(self)
 
-    def __getitem__(self: PolyDataLike, key) -> PolyDataLike:
+    def __getitem__(self: PolyDataT, key) -> PolyDataT:
         return super().__getitem__(key)
 
     @property
-    def pointdata(self) -> PointDataLike:
+    def pointdata(self) -> PointDataT:
         """
         Returns the attached pointdata.
         """
@@ -348,14 +357,14 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
             self._pointdata.container = self
 
     @property
-    def pd(self) -> PointDataLike:
+    def pd(self) -> PointDataT:
         """
         Returns the attached pointdata.
         """
         return self.pointdata
 
     @property
-    def celldata(self) -> PolyCellLike:
+    def celldata(self) -> CellDataT:
         """
         Returns the attached celldata.
         """
@@ -373,13 +382,13 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
             self._celldata.container = self
 
     @property
-    def cd(self) -> PolyCellLike:
+    def cd(self) -> CellDataT:
         """
         Returns the attached celldata.
         """
         return self.celldata
 
-    def lock(self: PolyDataLike, create_mappers: bool = False) -> PolyDataLike:
+    def lock(self: PolyDataT, create_mappers: bool = False) -> PolyDataT:
         """
         Locks the layout. If a `PolyData` instance is locked,
         missing keys are handled the same way as they would've been handled
@@ -403,7 +412,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         super().lock()
         return self
 
-    def unlock(self: PolyDataLike) -> PolyDataLike:
+    def unlock(self: PolyDataT) -> PolyDataT:
         """
         Releases the layout. If a `sigmaepsilon.mesh` instance is not locked,
         a missing key creates a new level in the layout, also setting and
@@ -466,7 +475,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         return bid2b, cid2bid
 
     @classmethod
-    def read(cls: PolyDataLike, *args, **kwargs) -> PolyDataLike:
+    def read(cls: PolyDataT, *args, **kwargs) -> PolyDataT:
         """
         Reads from a file using PyVista.
 
@@ -485,7 +494,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         return cls.from_pv(pv.read(*args, **kwargs))
 
     @classmethod
-    def from_meshio(cls: PolyDataLike, mesh: MeshioMesh) -> PolyDataLike:
+    def from_meshio(cls: PolyDataT, mesh: MeshioMesh) -> PolyDataT:
         """
         Returns a :class:`~sigmaepsilon.mesh.polydata.PolyData` instance from
         a :class:`meshio.Mesh` instance.
@@ -499,7 +508,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         return importer(mesh)
 
     @classmethod
-    def from_pv(cls: PolyDataLike, pvobj) -> PolyDataLike:
+    def from_pv(cls: PolyDataT, pvobj) -> PolyDataT:
         """
         Returns a :class:`~sigmaepsilon.mesh.polydata.PolyData` instance from
         a :class:`pyvista.PolyData` or a :class:`pyvista.UnstructuredGrid`
@@ -736,12 +745,12 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         return self._cell_index_manager
 
     @property
-    def parent(self: PolyDataLike) -> PolyDataLike:
+    def parent(self: PolyDataT) -> PolyDataT:
         """Returns the parent of the object."""
         return self._parent
 
     @parent.setter
-    def parent(self, value: PolyDataLike) -> None:
+    def parent(self, value: PolyDataT) -> None:
         """Sets the parent."""
         self._parent = value
 
@@ -761,7 +770,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
 
     def source(
         self, key: str | NoneType = None
-    ) -> Union[PDP[PointDataLike, PolyCellLike], None]:
+    ) -> Union[PDP[PointDataT, CellDataT], None]:
         """
         Returns the closest (going upwards in the hierarchy) block that holds
         on to data with a certain field name. If called without arguments,
@@ -782,13 +791,13 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
                 return self.parent.source(key=key)
 
     def blocks(
-        self: PolyDataLike,
+        self: PolyDataT,
         *,
         inclusive: bool = False,
         blocktype: Any = None,
         deep: bool = True,
         **__,
-    ) -> Generator[PolyDataLike, None, None]:
+    ) -> Generator[PolyDataT, None, None]:
         """
         Returns an iterable over nested blocks.
 
@@ -806,7 +815,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
 
         Yields
         ------
-        PolyDataLike
+        PolyData
             A PolyData instance. The actual type depends on the 'blocktype'
             parameter.
         """
@@ -815,7 +824,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
 
     def pointblocks(
         self, *args, **kwargs
-    ) -> Generator[PDP[PointDataLike, PolyCellLike], None, None]:
+    ) -> Generator[PDP[PointDataT, CellDataT], None, None]:
         """
         Returns an iterable over blocks with PointData. All arguments
         are forwarded to :func:`blocks`.
@@ -834,7 +843,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
 
     def cellblocks(
         self, *args, **kwargs
-    ) -> Generator[PDP[PointDataLike, PolyCellLike], None, None]:
+    ) -> Generator[PDP[PointDataT, CellDataT], None, None]:
         """
         Returns an iterable over blocks with CellData. All arguments
         are forwarded to :func:`blocks`.
@@ -909,11 +918,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         self.celltype = None
 
     def rewire(
-        self: PolyDataLike,
+        self: PolyDataT,
         deep: bool = True,
         imap: ndarray | NoneType = None,
         invert: bool = False,
-    ) -> PolyDataLike:
+    ) -> PolyDataT:
         """
         Rewires topology according to the index mapping of the source object.
 
@@ -959,11 +968,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         return self
 
     def to_standard_form(
-        self: PolyDataLike,
+        self: PolyDataT,
         inplace: bool = True,
         default_point_fields: dict | NoneType = None,
         default_cell_fields: dict | NoneType = None,
-    ) -> PolyDataLike:
+    ) -> PolyDataT:
         """
         Transforms the problem to standard form, which means
         a centralized pointdata and regular cell indices.
@@ -1183,7 +1192,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         return self.surface(*args, **kwargs).centers()
 
     @property
-    def is_surface(self: PolyDataLike) -> bool:
+    def is_surface(self: PolyDataT) -> bool:
         blocks: Iterable[PolyData] = list(self.cellblocks(inclusive=True))
         if not len(blocks) == 1:
             return False
@@ -1193,14 +1202,14 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         return True
 
     def surface(
-        self: PolyDataLike, mesh_class: PolyDataLike | NoneType = None
-    ) -> PolyDataLike:
+        self: PolyDataT, mesh_class: PolyDataT | NoneType = None
+    ) -> PolyDataT:
         """
         Returns the surface of the mesh as another `PolyData` instance.
 
         Parameters
         ----------
-        mesh_class: PolyDataLike, Optional
+        mesh_class: type[PolyData], Optional
             The class of the resulting mesh instance.
             The default is :class:`sigmaepsilon.mesh.PolyData`.
 
@@ -1278,7 +1287,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         )
         return self.cell_ids()
 
-    def detach(self: PolyDataLike, nummrg: bool = False) -> PolyDataLike:
+    def detach(self: PolyDataT, nummrg: bool = False) -> PolyDataT:
         """
         Returns a detached version of the mesh.
 
@@ -1311,7 +1320,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
 
         return polydata
 
-    def nummrg(self: PolyDataLike) -> PolyDataLike:
+    def nummrg(self: PolyDataT) -> PolyDataT:
         """
         Merges node numbering.
         """
@@ -1327,11 +1336,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         return self
 
     def move(
-        self: PolyDataLike,
+        self: PolyDataT,
         v: VectorLike,
         frame: FrameLike | NoneType = None,
         inplace: bool = True,
-    ) -> PolyDataLike:
+    ) -> PolyDataT:
         """
         Moves and returns the object or a deep copy of it.
 
@@ -1366,8 +1375,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         return subject
 
     def rotate(
-        self: PolyDataLike, *args, inplace: bool = True, **kwargs
-    ) -> PolyDataLike:
+        self: PolyDataT, *args, inplace: bool = True, **kwargs
+    ) -> PolyDataT:
         """
         Rotates and returns the object. Positional and keyword arguments
         not listed here are forwarded to :class:`sigmaepsilon.math.linalg.frame.ReferenceFrame`
@@ -1407,7 +1416,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
 
         return subject
 
-    def spin(self: PolyDataLike, *args, inplace: bool = True, **kwargs) -> PolyDataLike:
+    def spin(self: PolyDataT, *args, inplace: bool = True, **kwargs) -> PolyDataT:
         """
         Like rotate, but rotation happens around centroidal axes. Positional and keyword
         arguments not listed here are forwarded to :class:`sigmaepsilon.math.linalg.frame.ReferenceFrame`
@@ -1621,11 +1630,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
         return centers
 
     def centralize(
-        self: PolyDataLike,
+        self: PolyDataT,
         target: FrameLike | NoneType = None,
         inplace: bool = True,
         axes: Iterable[int] | NoneType = None,
-    ) -> PolyDataLike:
+    ) -> PolyDataT:
         """
         Moves all the meshes that belong to the same source such that the current object's
         center will be at the origin of its embedding frame.
@@ -2118,3 +2127,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
 
     def __repr__(self):
         return "PolyData(%s)" % (dict.__repr__(self))
+
+
+containers.register(PolyData)

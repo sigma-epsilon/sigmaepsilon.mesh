@@ -10,6 +10,7 @@
    User Guide <user_guide>
    Gallery <examples_gallery>
    API Reference <api>
+   Migrating to 4.0 <migration>
    Development <development>
 
 .. image:: logo.png

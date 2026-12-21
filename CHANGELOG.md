@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file. If you are 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Cell types and container classes are registered by their `label` (`sigmaepsilon.mesh.data.registry`). Their `base_label` is the label of the nearest base class that has one. `L2`, `L3`, `PolyData`, `LineData` and `TriMesh` have a label now.
+- The type variables `PointDataT`, `CellDataT` and `PolyDataT` in `sigmaepsilon.mesh.typing`.
+- A page about migrating to 4.0 in the documentation.
+
+### Changed
+
+- A cell type or container class with the label of another class issues a `FutureWarning` and is not registered. This is an error from 4.0 on.
+
+### Deprecated
+
+- The type variables `PointDataLike` (use `PointDataT`), `CellDataLike` and `PolyCellLike` (`CellDataT`), `PolyDataLike` and `MeshDataLike` (`PolyDataT`).
+- The metaclasses `ABCMeta_AkWrapper` and `ABCMeta_PolyCell` (use `sigmaepsilon.mesh.data.meta.DataMeta`), and the classes `ABC_AkWrapper` and `ABC_PolyCell`.
+
+### Fixed
+
+- An entry of `_attr_map_` in a subclass of `PointData` or `CellData` didn't override the entry of the base class.
+
 ## [3.5.0]
 
 ### Added

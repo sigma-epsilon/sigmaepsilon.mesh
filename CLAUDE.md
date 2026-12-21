@@ -82,5 +82,7 @@ CI (CircleCI, `.circleci/config.yml`) runs the full test suite on every push and
 
 - Meshes are composed like dictionaries: `mesh['A']['Part1'] = PolyData(cd=H27(topo=..., frames=frame))`. Traversal/joining/splitting of the `PolyData` tree relies on `DeepDict` semantics from `sigmaepsilon.deepdict`.
 - Nodal data is attached via Awkward Arrays, enabling variable-sized/jagged per-node or per-cell records; this is what `AkWrapper` and `TopologyArray` exist to manage.
+- Cell types and `PolyData` subclasses are registered by the `label` of the class (`data/registry.py`), and `base_label` follows from the inheritance. Point and cell data classes use the metaclass `DataMeta` (`data/meta.py`).
+- Renamed names stay as aliases until 4.0. They go through `_deprecation.py` and are listed in `docs/source/migration.rst`; the test suite turns these warnings into errors, so internal code can't use an old name.
 - Reference frames (`CartesianFrame`, `ReferenceFrame` from `sigmaepsilon.math.linalg`) are passed explicitly when constructing `PointData`/cells — most geometric ops are frame-aware.
-- Generic classes are parameterized over `PointDataLike`/`PolyCellLike`/`MeshDataLike` type variables bound to the corresponding protocols — follow this pattern when adding new cell or mesh container types instead of hardcoding concrete classes.
+- Generic classes are parameterized over the `PointDataT`/`CellDataT`/`PolyDataT` type variables of `typing/`, bound to the corresponding protocols — follow this pattern when adding new cell or mesh container types instead of hardcoding concrete classes.

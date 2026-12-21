@@ -19,6 +19,8 @@ class L2(PolyCell):
     Class for 2-node line segments.
     """
 
+    label = "L2"
+
     class Geometry(PolyCellGeometry1d):
         number_of_nodes = 2
         vtk_cell_id = 3
