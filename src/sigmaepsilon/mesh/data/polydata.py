@@ -278,12 +278,12 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             self._cell_index_manager = IndexManager()
             self._generate_ids()
         else:
-            for b, id in zip(self.cellblocks(inclusive=True), ids["cells"]):
-                if id is not None:
-                    b.celldata.id = id
-            for b, id in zip(self.pointblocks(inclusive=True), ids["points"]):
-                if id is not None:
-                    b.pointdata.id = id
+            for b, inds in zip(self.cellblocks(inclusive=True), ids["cells"]):
+                if inds is not None:
+                    b.celldata.id = inds
+            for b, inds in zip(self.pointblocks(inclusive=True), ids["points"]):
+                if inds is not None:
+                    b.pointdata.id = inds
 
     def __reduce__(self) -> tuple:
         # The items are part of the state. The implementation of `DeepDict` returns

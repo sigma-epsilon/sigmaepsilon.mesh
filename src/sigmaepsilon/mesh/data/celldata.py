@@ -26,7 +26,6 @@ from sigmaepsilon.math import (
     repeat,
 )
 from sigmaepsilon.math.linalg import ReferenceFrame
-from sigmaepsilon.math.linalg import ReferenceFrame as FrameLike
 from sigmaepsilon.math.utils import to_range_1d
 from sigmaepsilon.math.linalg.sparse import csr_matrix
 
@@ -446,7 +445,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         elif isinstance(value, ndarray):
             frames = value
         else:
-            raise TypeError(f"Expected ndarray or FrameLike, got {type(value)}.")
+            raise TypeError(f"Expected ndarray or ReferenceFrame, got {type(value)}.")
 
         frames = atleast3d(frames)
 
@@ -599,6 +598,11 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         data: str or numpy.ndarray
             Either a field key to identify data in the database of the attached
             PointData, or a NumPy array.
+        ndf: numpy.ndarray or csr_matrix, Optional
+            The nodal distribution factors, which are the shares of the nodal values
+            that the cells get. They are given either for the nodes of every cell, as
+            an array of the same shape as the topology, or as a sparse matrix. By
+            default every cell gets the full values, which is a copy.
 
         See Also
         --------
@@ -725,7 +729,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             else:
                 nE = len(t)
                 nT = len(tetmap)
-                return tetra.reshape(nE, nT, 4)
+                return tetra.reshape((nE, nT, 4))
         else:
             raise NotImplementedError("This is only for 3d cells")
 
@@ -976,7 +980,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             coords = self.source().coords()
         return coords
 
-    def source_frame(self) -> FrameLike:
+    def source_frame(self) -> ReferenceFrame:
         """
         Returns the frame of the hosting pointcloud.
         """
@@ -1028,7 +1032,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             res = pcoords_to_coords_1d(points, ecoords)  # (nE * nP, nD)
             nE = ecoords.shape[0]
             nP = points.shape[0]
-            res = res.reshape(nE, nP, res.shape[-1])  # (nE, nP, nD)
+            res = res.reshape((nE, nP, res.shape[-1]))  # (nE, nP, nD)
             return res
         else:
             shp = self.Geometry.shape_function_values(points)

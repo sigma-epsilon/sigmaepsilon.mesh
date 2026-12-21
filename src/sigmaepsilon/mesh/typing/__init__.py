@@ -17,7 +17,8 @@ __all__ = [
     "PolyDataT",
     "PointDataT",
     "CellDataT",
-    # deprecated
+    # deprecated, resolved by __getattr__
+    # pylint: disable=undefined-all-variable
     "ABC_PolyCell",
     "PolyDataLike",
     "PointDataLike",

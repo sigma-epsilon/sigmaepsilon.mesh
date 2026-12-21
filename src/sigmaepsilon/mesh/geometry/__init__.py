@@ -6,7 +6,8 @@ __all__ = [
     "CellGeometry1d",
     "CellGeometry2d",
     "CellGeometry3d",
-    # deprecated
+    # deprecated, resolved by __getattr__
+    # pylint: disable=undefined-all-variable
     "PolyCellGeometry1d",
     "PolyCellGeometry2d",
     "PolyCellGeometry3d",

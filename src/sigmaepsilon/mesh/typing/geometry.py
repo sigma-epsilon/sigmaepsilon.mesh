@@ -13,7 +13,12 @@ from numpy import ndarray
 
 from .._deprecation import deprecated_names
 
-__all__ = ["CellGeometryProtocol", "GeometryProtocol"]
+__all__ = [
+    "CellGeometryProtocol",
+    # deprecated, resolved by __getattr__
+    # pylint: disable=undefined-all-variable
+    "GeometryProtocol",  # noqa: F822
+]
 
 __getattr__ = deprecated_names(
     __name__,

@@ -14,7 +14,8 @@ __all__ = [
     "PolyData",
     "LineData",
     "TriMesh",
-    # deprecated
+    # deprecated, resolved by __getattr__
+    # pylint: disable=undefined-all-variable
     "PolyCell",
 ]
 
