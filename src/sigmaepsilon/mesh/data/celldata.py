@@ -613,7 +613,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             pd = self.source().pointdata
             nodal_data = pd[data].to_numpy()
         else:
-            assert isinstance(
+            assert isinstance(  # nosec B101
                 data, ndarray
             ), "'data' must be a string or a NumPy array."
             nodal_data = data
@@ -636,7 +636,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             cells = atleast1d(cells)
             conds = np.isin(cells, self.id)
             cells = atleast1d(cells[conds])
-            assert (
+            assert (  # nosec B101
                 len(cells) > 0
             ), "Length of cells is zero. At least one cell must be requested"
         else:
