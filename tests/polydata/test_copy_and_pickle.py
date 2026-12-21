@@ -71,7 +71,8 @@ def mesh() -> PolyData:
 
 
 def assert_same_fields(a, b):
-    assert a.fields == b.fields
+    # older versions of Awkward move a field to the end when it is set again
+    assert sorted(a.fields) == sorted(b.fields)
     for field in a.fields:
         x, y = a[field].to_numpy(), b[field].to_numpy()
         # fields filled up by `to_standard_form` have NaN values
