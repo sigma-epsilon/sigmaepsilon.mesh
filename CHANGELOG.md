@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `PolyData.read`, `PolyData.from_pv` and `PolyData.from_meshio` take `celltypes`, the classes to use for the cells by VTK id or meshio type name.
+
+### Fixed
+
+- A subclass of a cell type with the same VTK id, such as an element of `sigmaepsilon.solid.fem`, changed the class of the cells read through VTK, PyVista or meshio (#183). Files are read as the cell types of `sigmaepsilon.mesh` again.
+
 ## [3.6.0]
 
 ### Added

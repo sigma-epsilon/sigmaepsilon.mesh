@@ -68,7 +68,9 @@ def test_base_label_follows_from_the_inheritance():
 
 
 def test_duplicate_label_warns_and_keeps_the_first_class():
-    with pytest.warns(FutureWarning, match="already belongs to the cell type") as record:
+    with pytest.warns(
+        FutureWarning, match="already belongs to the cell type"
+    ) as record:
 
         class Other(H8):
             label = "H8"
@@ -119,3 +121,38 @@ def test_geometry_is_checked():
         class Wrong(CellData):
             class Geometry:
                 pass
+
+
+def _triangle_meshes():
+    import meshio
+    import numpy as np
+    import pyvista as pv
+
+    points = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
+    grid = pv.UnstructuredGrid(np.array([3, 0, 1, 2]), np.array([5]), points)
+    return grid, meshio.Mesh(points, [("triangle", np.array([[0, 1, 2]]))])
+
+
+def _celltype_of(mesh: PolyData) -> type:
+    (block,) = mesh.cellblocks(inclusive=True)
+    return type(block.celldata)
+
+
+def test_a_subclass_with_the_same_vtk_id_does_not_change_reading():
+    # like the elements of solid.fem, which have their own geometry (#183)
+    class Membrane(cells.T3):
+        label = "Membrane_T3"
+
+        class Geometry(cells.T3.Geometry):
+            pass
+
+    assert vtk_to_celltype[5] is cells.T3
+    assert meshio_to_celltype["triangle"] is cells.T3
+    grid, mesh = _triangle_meshes()
+    assert _celltype_of(PolyData.from_pv(grid)) is cells.T3
+    assert _celltype_of(PolyData.from_meshio(mesh)) is cells.T3
+
+    # the classes can be chosen when reading
+    assert _celltype_of(PolyData.from_pv(grid, celltypes={5: Membrane})) is Membrane
+    mesh = PolyData.from_meshio(mesh, celltypes={"triangle": Membrane})
+    assert _celltype_of(mesh) is Membrane

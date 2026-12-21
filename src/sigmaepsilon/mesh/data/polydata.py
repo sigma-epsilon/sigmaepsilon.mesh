@@ -491,9 +491,16 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         return bid2b, cid2bid
 
     @classmethod
-    def read(cls: PolyDataT, *args, **kwargs) -> PolyDataT:
+    def read(
+        cls: PolyDataT,
+        *args,
+        celltypes: Optional[dict[int, type]] = None,
+        **kwargs,
+    ) -> PolyDataT:
         """
-        Reads from a file using PyVista.
+        Reads from a file using PyVista. The arguments are passed on to
+        :func:`pyvista.read`, except `celltypes`, which is the same as for
+        :func:`from_pv`.
 
         Example
         -------
@@ -507,13 +514,19 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         if not __haspyvista__:
             raise ImportError("PyVista is not available.")
         pv = importlib.import_module("pyvista")
-        return cls.from_pv(pv.read(*args, **kwargs))
+        return cls.from_pv(pv.read(*args, **kwargs), celltypes=celltypes)
 
     @classmethod
-    def from_meshio(cls: PolyDataT, mesh: MeshioMesh) -> PolyDataT:
+    def from_meshio(
+        cls: PolyDataT,
+        mesh: MeshioMesh,
+        celltypes: Optional[dict[str, type]] = None,
+    ) -> PolyDataT:
         """
         Returns a :class:`~sigmaepsilon.mesh.polydata.PolyData` instance from
-        a :class:`meshio.Mesh` instance.
+        a :class:`meshio.Mesh` instance. The classes of the cells can be given
+        by the type names of meshio in `celltypes`, for example
+        ``{"triangle": MyT3}``, the others are the cell types of `sigmaepsilon.mesh`.
 
         .. note::
             See https://github.com/nschloe/meshio for formats supported by
@@ -521,14 +534,18 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             meshio`` if you wish to use it.
         """
         importer: Callable = importers["meshio"]
-        return importer(mesh)
+        return importer(mesh, celltypes)
 
     @classmethod
-    def from_pv(cls: PolyDataT, pvobj) -> PolyDataT:
+    def from_pv(
+        cls: PolyDataT, pvobj, celltypes: Optional[dict[int, type]] = None
+    ) -> PolyDataT:
         """
         Returns a :class:`~sigmaepsilon.mesh.polydata.PolyData` instance from
         a :class:`pyvista.PolyData` or a :class:`pyvista.UnstructuredGrid`
-        instance.
+        instance. The classes of the cells can be given by VTK cell type id in
+        `celltypes`, for example ``{5: MyT3}``, the others are the cell types of
+        `sigmaepsilon.mesh`.
 
         .. note::
             See https://github.com/pyvista/pyvista for more examples with
@@ -543,7 +560,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         >>> mesh = PolyData.from_pv(bunny)
         """
         importer: Callable = importers["PyVista"]
-        return importer(pvobj)
+        return importer(pvobj, celltypes)
 
     def to_dataframe(
         self,
