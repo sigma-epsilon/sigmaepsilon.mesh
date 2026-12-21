@@ -22,18 +22,18 @@ class TestIO(unittest.TestCase):
         """
         A = StandardFrame(dim=3)
         coords, topo, _ = triangulate(size=(100, 100), shape=(10, 10))
-        pd = PointData(coords=coords, frame=A)
-        cd = T3(topo=topo)
+        pd = PointData(x=coords, frame=A)
+        cd = T3(topology=topo)
         tri = TriMesh(pd, cd)
 
         coords, topo = grid(size=(100, 100), shape=(10, 10), eshape="Q4")
-        pd = PointData(coords=coords, frame=A)
-        cd = Q4(topo=topo, frames=A)
+        pd = PointData(x=coords, frame=A)
+        cd = Q4(topology=topo, frames=A)
         grid2d = PolyData(pd, cd)
 
         coords, topo = grid(size=(100, 100, 20), shape=(8, 6, 2), eshape="H8")
-        pd = PointData(coords=coords, frame=A)
-        cd = H8(topo=topo, frames=A)
+        pd = PointData(x=coords, frame=A)
+        cd = H8(topology=topo, frames=A)
         grid3d = PolyData(pd, cd)
 
         mesh = PolyData()
@@ -51,12 +51,12 @@ class TestIO(unittest.TestCase):
 
         volume = mesh.volume()
 
-        mesh["tri", "T3"].pd.to_parquet("pdT3.parquet")
-        mesh["grids", "Q4"].pd.to_parquet("pdQ4.parquet")
-        mesh["grids", "H8"].pd.to_parquet("pdH8.parquet")
-        mesh["tri", "T3"].cd.to_parquet("cdT3.parquet")
-        mesh["grids", "Q4"].cd.to_parquet("cdQ4.parquet")
-        mesh["grids", "H8"].cd.to_parquet("cdH8.parquet")
+        mesh["tri", "T3"].pointdata.to_parquet("pdT3.parquet")
+        mesh["grids", "Q4"].pointdata.to_parquet("pdQ4.parquet")
+        mesh["grids", "H8"].pointdata.to_parquet("pdH8.parquet")
+        mesh["tri", "T3"].celldata.to_parquet("cdT3.parquet")
+        mesh["grids", "Q4"].celldata.to_parquet("cdQ4.parquet")
+        mesh["grids", "H8"].celldata.to_parquet("cdH8.parquet")
         paths = [
             "pdT3.parquet",
             "pdQ4.parquet",
@@ -91,9 +91,9 @@ class TestIO(unittest.TestCase):
         mesh.to_parquet("mesh_pd.parquet", "mesh_cd.parquet")
         paths.extend(["mesh_pd.parquet", "mesh_cd.parquet"])
         mesh.to_dataframe()
-        mesh["grids", "H8"].cd.to_dataframe()
-        mesh["grids", "H8"].cd.to_akarray()
-        mesh["grids", "H8"].cd.to_akrecord()
+        mesh["grids", "H8"].celldata.to_dataframe()
+        mesh["grids", "H8"].celldata.to_akarray()
+        mesh["grids", "H8"].celldata.to_akrecord()
 
         for path in paths:
             if os.path.exists(path):

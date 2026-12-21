@@ -5,6 +5,63 @@ All notable changes to this project will be documented in this file. If you are 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [3.6.0]
+
+### Added
+
+- Cell types and container classes are registered by their `label` (`sigmaepsilon.mesh.data.registry`). Their `base_label` is the label of the nearest base class that has one. `L2`, `L3`, `PolyData`, `LineData` and `TriMesh` have a label now.
+- The type variables `PointDataT`, `CellDataT` and `PolyDataT` in `sigmaepsilon.mesh.typing`.
+- The classes `CellData1d`, `CellData2d` and `CellData3d` in `sigmaepsilon.mesh.data`, the bases of the cell types by dimension. A cell type whose geometry has a different dimension raises a `TypeError`.
+- `PointData.pointcloud()` and the class attributes `PolyData.pointdata_class` and `PointData.pointcloud_class`.
+- A page about migrating to 4.0 in the documentation.
+
+### Changed
+
+- `PolyCell` is merged into `CellData`: a cell type is a subclass of `CellData` and holds its data itself. The code that used `cd.db` still works, with a `DeprecationWarning`.
+- `CellDataProtocol` describes the cell types too. It takes over the members of `PolyCellProtocol`.
+- A cell type or container class with the label of another class issues a `FutureWarning` and is not registered. This is an error from 4.0 on.
+
+### Deprecated
+
+These names work until 4.0, see the page about migrating to 4.0 in the documentation.
+
+- The classes `PolyCell` (use `CellData`) and `PolyCellGeometry`, `PolyCellGeometry1d`, `PolyCellGeometry2d`, `PolyCellGeometry3d` (`CellGeometry`, `CellGeometry1d`, `CellGeometry2d`, `CellGeometry3d`), and the protocols `PolyCellProtocol` (`CellDataProtocol`) and `GeometryProtocol` (`CellGeometryProtocol`).
+- The attribute `db` of the cells, which returns the cells themselves, and the class attribute `data_class` of cell types.
+- The keywords `pd` and `cd` of `PolyData` (use `pointdata` and `celldata`), `coords` of `PointData` (`x`), and `topo` and `pd` of the cell types (`topology`, `pointdata`).
+- The properties `pd` and `cd` of `PolyData` (use `pointdata` and `celldata`) and `pd` of the cells (`pointdata`).
+- The class attributes `PolyData._point_class_` (use `PolyData.pointdata_class`) and `PolyData._point_array_class_` (`PointData.pointcloud_class`).
+- The type variables `PointDataLike` (use `PointDataT`), `CellDataLike` and `PolyCellLike` (`CellDataT`), `PolyDataLike` and `MeshDataLike` (`PolyDataT`).
+- The metaclasses `ABCMeta_AkWrapper` and `ABCMeta_PolyCell` (use `sigmaepsilon.mesh.data.meta.DataMeta`), and the classes `ABC_AkWrapper` and `ABC_PolyCell`.
+
+### Fixed
+
+- An entry of `_attr_map_` in a subclass of `PointData` or `CellData` didn't override the entry of the base class.
+
+## [3.5.0]
+
+### Added
+
+- Meshes (`PolyData` and its subclasses), `PointData`, `CellData` and cells can be pickled. A pickled block of a mesh is loaded as the root of a new mesh.
+- `IndexManager.in_use`, which tells which indices are in use.
+
+### Changed
+
+- `PolyData.deepcopy` returns a complete copy. Until now the copy lost the configuration, the types of the nested blocks and the origin of the frames, and it had an item with the key `'frame'`. The copy keeps the global indices of the original, and it is still not locked if the original is.
+- `IndexManager.recycle` raises a `ValueError` for indices that are not in use or are listed more than once. These were handed out twice later.
+
+### Fixed
+
+- `CellData.set_nodal_distribution_factors` always raised a `KeyError` when called without a key, and failed if the factors were given for all the cells of the mesh.
+- `AkWrapper.to_dict` and `AkWrapper.to_list`, and the exports built on them, extended the list passed as `fields`, and failed if it was a tuple.
+- `IndexManager.generate` handed out indices twice if there were more recycled indices than requested.
+- `PolyData.to_standard_form` and `PolyData.nummrg` renumber the mesh, but blocks added afterwards could get an index that was already in use.
+- `PointCloud.closest` and `PointCloud.furthest` returned wrong indices for several targets if the point cloud was a slice of another one.
+- `PointCloud.furthest` and `PointCloud.index_of_furthest` failed for several targets given as an array.
+- `PolyData.pvplot` removed the color from the configuration of the blocks if it was called with scalars.
+- `PolyData.copy` returned a mesh with an additional item with the key `'frame'`.
+
 ## [3.4.3]
 
 ### Changed

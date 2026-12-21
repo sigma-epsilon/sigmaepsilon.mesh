@@ -5,7 +5,7 @@ from meshio import Mesh as MeshioMesh
 
 from sigmaepsilon.core.warning import SigmaEpsilonWarning
 
-from ..data import PolyData, PointData, PolyCell
+from ..data import PolyData, PointData, CellData
 from ..space import CartesianFrame
 
 from ..helpers import meshio_to_celltype, importers
@@ -26,13 +26,13 @@ def from_meshio(mesh: MeshioMesh) -> PolyData:
     GlobalFrame = CartesianFrame(dim=3)
 
     coords = mesh.points
-    pd = PointData(coords=coords, frame=GlobalFrame)
+    pd = PointData(x=coords, frame=GlobalFrame)
     polydata = PolyData(pd)
 
     for cb in mesh.cells:
         cd = None
         cbtype = cb.type
-        celltype: PolyCell = meshio_to_celltype.get(cbtype, None)
+        celltype: CellData = meshio_to_celltype.get(cbtype, None)
         if celltype:
             topo = np.array(cb.data, dtype=int)
 
@@ -44,7 +44,7 @@ def from_meshio(mesh: MeshioMesh) -> PolyData:
             elif NDIM == 3:
                 frames = GlobalFrame
 
-            cd = celltype(topo=topo, frames=frames)
+            cd = celltype(topology=topo, frames=frames)
             polydata[cbtype] = PolyData(cd)
         else:
             if cbtype != "vertex":  # pragma: no cover

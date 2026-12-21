@@ -21,7 +21,7 @@ else:
 
     from sigmaepsilon.math import minmax
 
-    from ..data import PolyData, PolyCell, PointData
+    from ..data import PolyData, CellData, PointData
     from ..utils.topology import detach_mesh_data_bulk, detach_mesh_bulk
 
     def to_k3d(
@@ -62,7 +62,7 @@ else:
         if config_key is None:
             config_key = obj.__class__._k3d_config_key_
 
-        cellblocks: Iterable[PolyData[PointData, PolyCell]] = obj.cellblocks(
+        cellblocks: Iterable[PolyData[PointData, CellData]] = obj.cellblocks(
             inclusive=True, deep=deep
         )
 
@@ -81,7 +81,7 @@ else:
                 params["color_map"] = cmap
 
             if NDIM == 1:
-                topo = b.cd.topology().to_numpy()
+                topo = b.celldata.topology().to_numpy()
 
                 if isinstance(scalars, ndarray):
                     c, d, t = detach_mesh_data_bulk(coords, topo, scalars)
@@ -96,7 +96,7 @@ else:
                 t = t.astype(np.uint32)
                 scene += k3d.lines(c, t, **params)
             elif NDIM == 2:
-                topo = b.cd.to_triangles()
+                topo = b.celldata.to_triangles()
 
                 if isinstance(scalars, ndarray):
                     c, d, t = detach_mesh_data_bulk(coords, topo, scalars)

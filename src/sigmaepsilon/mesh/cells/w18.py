@@ -2,22 +2,22 @@ import numpy as np
 from numpy import ndarray
 from sympy import symbols
 
-from ..geometry import PolyCellGeometry3d
-from ..data.polycell import PolyCell
+from ..geometry import CellGeometry3d
+from ..data.celldata import CellData3d
 from ..utils.numint import Gauss_Legendre_Wedge_3x3
 from ..utils.cells.w18 import monoms_W18
 from ..utils.topology import compose_trmap
 from .w6 import W6
 
 
-class W18(PolyCell):
+class W18(CellData3d):
     """
     Class for 18-noded biquadratic wedges.
     """
 
     label = "W18"
 
-    class Geometry(PolyCellGeometry3d):
+    class Geometry(CellGeometry3d):
         number_of_nodes = 18
         vtk_cell_id = 32
         monomial_evaluator = monoms_W18

@@ -56,13 +56,13 @@ else:
             import k3d
             import numpy as np
             mesh = compound_mesh()
-            cd_L2 = mesh["lines", "L2"].cd
-            cd_Q4 = mesh["surfaces", "Q4"].cd
-            cd_H8 = mesh["bodies", "H8"].cd
-            cd_L2.db["scalars"] = 100 * np.random.rand(len(cd_L2))
-            cd_Q4.db["scalars"] = 100 * np.random.rand(len(cd_Q4))
-            cd_H8.db["scalars"] = 100 * np.random.rand(len(cd_H8))
-            scalars = mesh.pd.pull("scalars")
+            cd_L2 = mesh["lines", "L2"].celldata
+            cd_Q4 = mesh["surfaces", "Q4"].celldata
+            cd_H8 = mesh["bodies", "H8"].celldata
+            cd_L2["scalars"] = 100 * np.random.rand(len(cd_L2))
+            cd_Q4["scalars"] = 100 * np.random.rand(len(cd_Q4))
+            cd_H8["scalars"] = 100 * np.random.rand(len(cd_H8))
+            scalars = mesh.pointdata.pull("scalars")
             cmap = matplotlib_color_maps.Jet
             fig = k3d.plot()
             k3dplot(mesh, fig, scalars=scalars, menu_visibility=False, cmap=cmap)

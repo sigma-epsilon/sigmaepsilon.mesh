@@ -17,8 +17,8 @@ class TestScenario1(unittest.TestCase):
 
         frame = CartesianFrame(dim=3)
 
-        pd = PointData(coords=coords, frame=frame)
-        cd = H8(topo=topo, frames=frame)
+        pd = PointData(x=coords, frame=frame)
+        cd = H8(topology=topo, frames=frame)
         return PolyData(pd, cd)
 
     def test_scenario_1a(self):
@@ -73,19 +73,19 @@ class TestScenario1(unittest.TestCase):
         coords, topo = base.coords(), base.topology().to_numpy()
 
         mesh["mesh_1"] = PolyData(
-            PointData(coords=coords), H8(topo=topo), frame=frame_1
+            PointData(x=coords), H8(topology=topo), frame=frame_1
         )
 
         mesh["mesh_2"] = PolyData(
-            PointData(coords=coords), H8(topo=topo), frame=frame_2
+            PointData(x=coords), H8(topology=topo), frame=frame_2
         )
 
         mesh["mesh_3"] = PolyData(
-            PointData(coords=coords), H8(topo=topo), frame=frame_3
+            PointData(x=coords), H8(topology=topo), frame=frame_3
         )
 
         mesh["mesh_4"] = PolyData(
-            PointData(coords=coords), H8(topo=topo), frame=frame_4
+            PointData(x=coords), H8(topology=topo), frame=frame_4
         )
 
 

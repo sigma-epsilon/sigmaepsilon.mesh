@@ -4,7 +4,7 @@ from numbers import Number
 import numpy as np
 from numpy import ndarray
 
-from .typing import PolyCellProtocol
+from .typing import CellDataProtocol
 from .data import PointData, PolyData, TriMesh
 from .grid import grid
 from .cells import H8, H27, TET4, TET10, T3, W6, W18
@@ -102,8 +102,8 @@ def circular_disk(
     points = np.stack((triang.x, triang.y, np.zeros(nP)), axis=1)
     points, triangles = detach(points, triangles)
     frame = CartesianFrame(dim=3) if frame is None else frame
-    pd = PointData(coords=points, frame=frame)
-    cd = T3(topo=triangles, frames=frame)
+    pd = PointData(x=points, frame=frame)
+    cd = T3(topology=triangles, frames=frame)
     return TriMesh(pd, cd)
 
 
@@ -112,7 +112,7 @@ def cylinder(
     size: Union[Tuple, float, int],
     *,
     voxelize: bool = False,
-    celltype: Optional[Union[PolyCellProtocol, None]] = None,
+    celltype: Optional[Union[CellDataProtocol, None]] = None,
     frame: Optional[Union[CartesianFrame, None]] = None,
 ) -> PolyData:
     """
@@ -199,8 +199,8 @@ def cylinder(
             raise NotImplementedError("Celltype not supported!")
 
     frame = CartesianFrame(dim=3) if frame is None else frame
-    pd = PointData(coords=coords, frame=frame)
-    cd = celltype(topo=topo, frames=frame)
+    pd = PointData(x=coords, frame=frame)
+    cd = celltype(topology=topo, frames=frame)
     return PolyData(pd, cd)
 
 
@@ -346,8 +346,8 @@ def ribbed_plate(
 
     coords, topo = detach(coords, topo)
     frame = CartesianFrame(dim=3)
-    pd = PointData(coords=coords, frame=frame)
-    cd = celltype(topo=topo, frames=frame)
+    pd = PointData(x=coords, frame=frame)
+    cd = celltype(topology=topo, frames=frame)
     return PolyData(pd, cd)
 
 
@@ -432,8 +432,8 @@ def perforated_cube(
         raise ValueError("'order' must be either 1 or 2")
 
     frame = CartesianFrame(dim=3)
-    pd = PointData(coords=coords, frame=frame)
-    cd = celltype(topo=topo, frames=frame)
+    pd = PointData(x=coords, frame=frame)
+    cd = celltype(topology=topo, frames=frame)
     return PolyData(pd, cd)
 
 
@@ -498,7 +498,7 @@ def sphere(
             faces.extend([[p1, p2, p3], [p2, p4, p3]])
 
     frame = CartesianFrame(dim=3)
-    pd = PointData(coords=points, frame=frame)
-    cd = T3(topo=np.array(faces))
+    pd = PointData(x=points, frame=frame)
+    cd = T3(topology=np.array(faces))
     mesh = PolyData(pd, cd)
     return mesh

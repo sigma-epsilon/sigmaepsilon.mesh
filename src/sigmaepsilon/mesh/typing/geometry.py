@@ -11,11 +11,23 @@ from typing import (
 from numpy import ndarray
 
 
-__all__ = ["GeometryProtocol"]
+from .._deprecation import deprecated_names
+
+__all__ = [
+    "CellGeometryProtocol",
+    # deprecated, resolved by __getattr__
+    # pylint: disable=undefined-all-variable
+    "GeometryProtocol",  # noqa: F822
+]
+
+__getattr__ = deprecated_names(
+    __name__,
+    {"GeometryProtocol": ("sigmaepsilon.mesh.typing", "CellGeometryProtocol")},
+)
 
 
 @runtime_checkable
-class GeometryProtocol(Protocol):
+class CellGeometryProtocol(Protocol):
     """
     Protocol for Geometry classes.
     """
@@ -25,7 +37,7 @@ class GeometryProtocol(Protocol):
     number_of_nodal_variables: ClassVar[int] = 1
     vtk_cell_id: ClassVar[Optional[int]] = None
     meshio_cell_id: ClassVar[Optional[str]] = None
-    boundary_class: ClassVar[Optional["GeometryProtocol"]] = None
+    boundary_class: ClassVar[Optional["CellGeometryProtocol"]] = None
     shape_function_evaluator: ClassVar[Optional[Callable]] = None
     shape_function_matrix_evaluator: ClassVar[Optional[Callable]] = None
     shape_function_derivative_evaluator: ClassVar[Optional[Callable]] = None

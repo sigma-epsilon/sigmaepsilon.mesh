@@ -9,6 +9,8 @@ from awkward import Array as akArray, Record as akRecord
 from sigmaepsilon.core.wrapping import Wrapper
 from sigmaepsilon.core.typing import issequence
 
+from ._state import deepcopy_from_state
+
 AwkwardLike = Union[akArray, akRecord]
 
 
@@ -102,7 +104,7 @@ class AkWrapper(Wrapper):
             Keyword arguments forwarded to :func:`awkward.to_parquet`.
         """
         if fields is None and len(args) == 0:
-            ak.to_parquet(self.db, path, **kwargs)
+            ak.to_parquet(self._wrapped, path, **kwargs)
         else:
             akdb = self.to_ak(*args, fields=fields, asarray=False)
             ak.to_parquet(akdb, path, **kwargs)
@@ -187,26 +189,29 @@ class AkWrapper(Wrapper):
             A list of keys that might identify data in a database.
             Default is None.
         """
-        db = self.db
-        res = None
+        db = self._wrapped
+        return {f: db[f] for f in self._select_fields(*args, fields=fields)}
 
-        if fields is None:
-            fields = []
+    def _select_fields(
+        self, *args, fields: Iterable[str] | NoneType = None
+    ) -> Iterable[str]:
+        """
+        Returns the names of the selected fields, or the names of all fields if
+        nothing is selected. Raises a `KeyError` for unknown names.
+        """
+        selected = [] if fields is None else list(fields)
+        selected.extend(args)
 
-        fields.extend(args)
+        available = self._wrapped.fields
 
-        if len(fields) == 0:
-            fields = db.fields
+        if len(selected) == 0:
+            return available
 
-        res = {}
-
-        for f in fields:
-            if f in db.fields:
-                res[f] = db[f]
-            else:
+        for f in selected:
+            if f not in available:
                 raise KeyError(f"Field {f} not found.")
 
-        return res
+        return selected
 
     def to_list(self, *args, fields: Iterable[str] | NoneType = None) -> list:
         """
@@ -221,26 +226,19 @@ class AkWrapper(Wrapper):
             A list of keys that might identify data in a database.
             Default is None.
         """
-        db = self.db
-        res = None
+        if fields is None and len(args) == 0:
+            return self._wrapped.to_list()
 
-        if fields is None:
-            if len(args) > 0:
-                fields = []
+        return self.to_akrecord(*args, fields=fields).to_list()
 
-        if isinstance(fields, Iterable):
-            fields.extend(args)
-            db_ = {}
-            for f in fields:
-                if f in db.fields:
-                    db_[f] = db[f]
-                else:
-                    raise KeyError(f"Field {f} not found.")
+    def __getstate__(self) -> dict:
+        return self.__dict__.copy()
 
-            res = AkWrapper(fields=db_).to_list()
-        else:
-            res = db.to_list()
-        return res
+    def __setstate__(self, state: dict) -> None:
+        self.__dict__.update(state)
+
+    def __deepcopy__(self, memo: dict) -> "AkWrapper":
+        return deepcopy_from_state(self, memo)
 
     def __len__(self) -> int:
         return len(self._wrapped)
@@ -257,6 +255,9 @@ class AkWrapper(Wrapper):
         if attr in self.__dict__:
             return self.__dict__[attr]
 
+        if attr == "_wrapped":  # not set yet, e.g. while copying
+            raise AttributeError(attr)
+
         try:
             return getattr(self._wrapped, attr)
         except Exception:
@@ -269,7 +270,7 @@ class AkWrapper(Wrapper):
         if is_str and index in self.__class__._attr_map_:
             index = self.__class__._attr_map_[index]
 
-        return self.db[index]
+        return self._wrapped[index]
 
     def __setitem__(self, index: str, value: Iterable[Any]) -> None:
         if not isinstance(index, str):

@@ -37,10 +37,10 @@ class TestPolyData(unittest.TestCase):
         coords = np.vstack([coords1, coords2])
         topo2 += coords1.shape[0]
         A = CartesianFrame(dim=3)
-        _pd = PointData(coords=coords, frame=A)
+        _pd = PointData(x=coords, frame=A)
         pd = PolyData(_pd)
-        pd["group1"]["mesh1"] = PolyData(cd=H27(topo=topo1))
-        pd["group2", "mesh2"] = PolyData(cd=H27(topo=topo2))
+        pd["group1"]["mesh1"] = PolyData(celldata=H27(topology=topo1))
+        pd["group2", "mesh2"] = PolyData(celldata=H27(topology=topo2))
         pd.center()
         pd.move(np.array([1.0, 0.0, 0.0]))
         pd.centralize()
@@ -52,27 +52,27 @@ class TestPolyData(unittest.TestCase):
         shape = 10, 10, 10
         coords, topo = grid(size=size, shape=shape, eshape="H27")
         A = CartesianFrame(dim=3)
-        _pd = PointData(coords=coords, frame=A)
+        _pd = PointData(x=coords, frame=A)
         pd = PolyData(_pd)
-        pd["A"]["Part1"] = PolyData(H27(topo=topo[:10]))
-        pd["B"]["Part2"] = PolyData(H27(topo=topo[10:-10]))
-        pd["C"]["Part3"] = PolyData(H27(topo=topo[-10:]))
+        pd["A"]["Part1"] = PolyData(H27(topology=topo[:10]))
+        pd["B"]["Part2"] = PolyData(H27(topology=topo[10:-10]))
+        pd["C"]["Part3"] = PolyData(H27(topology=topo[-10:]))
 
     def test_cube(self):
         size = Lx, Ly, Lz = 100, 100, 100
         shape = nx, ny, nz = 10, 10, 10
         coords, topo = grid(size=size, shape=shape, eshape="H27")
         GlobalFrame = StandardFrame(dim=3)
-        pd = PointData(coords=coords, frame=GlobalFrame)
+        pd = PointData(x=coords, frame=GlobalFrame)
         mesh = PolyData(pd)
 
-        part1 = H27(topo=topo[:10], frames=GlobalFrame)
-        part2 = H27(topo=topo[10:-10], frames=GlobalFrame)
-        part3 = H27(topo=topo[-10:], frames=GlobalFrame)
+        part1 = H27(topology=topo[:10], frames=GlobalFrame)
+        part2 = H27(topology=topo[10:-10], frames=GlobalFrame)
+        part3 = H27(topology=topo[-10:], frames=GlobalFrame)
 
-        mesh["A"]["Part1"] = PolyData(cd=part1)
-        mesh["A"]["Part2"] = PolyData(cd=part2)
-        mesh["A"]["Part3"] = PolyData(cd=part3)
+        mesh["A"]["Part1"] = PolyData(celldata=part1)
+        mesh["A"]["Part2"] = PolyData(celldata=part2)
+        mesh["A"]["Part3"] = PolyData(celldata=part3)
 
 
 """def test_grid_origo_1(dx, dy, dz):

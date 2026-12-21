@@ -4,20 +4,20 @@ import numpy as np
 from numpy import ndarray
 from sympy import symbols
 
-from ..geometry import PolyCellGeometry3d
-from ..data.polycell import PolyCell
+from ..geometry import CellGeometry3d
+from ..data.celldata import CellData3d
 from ..utils.numint import Gauss_Legendre_Wedge_3x2
 from ..utils.cells.w6 import monoms_W6
 
 
-class W6(PolyCell):
+class W6(CellData3d):
     """
     Class for 6-noded trilinear wedges.
     """
 
     label = "W6"
 
-    class Geometry(PolyCellGeometry3d):
+    class Geometry(CellGeometry3d):
         number_of_nodes = 6
         vtk_cell_id = 13
         monomial_evaluator = monoms_W6

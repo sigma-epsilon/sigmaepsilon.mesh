@@ -205,14 +205,11 @@ else:
             config_key = obj.__class__._pv_config_key_
 
         for block, poly, has_data in zip(blocks, polys, blocks_have_data):
-            num_dim = block.cd.Geometry.number_of_spatial_dimensions
-            params = dict()
-            config = block._get_config_(config_key)
+            num_dim = block.celldata.Geometry.number_of_spatial_dimensions
+            params = dict(block._get_config_(config_key))
 
             if has_data:
-                config.pop("color", None)
-
-            params.update(config)
+                params.pop("color", None)
 
             if cmap is not None:
                 params["cmap"] = cmap

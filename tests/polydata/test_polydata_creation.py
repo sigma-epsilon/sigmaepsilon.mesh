@@ -21,35 +21,35 @@ class TestPolyDataCreation(unittest.TestCase):
         coordsB, *_ = self._gen_L2_mesh_data()
         coordsB[:, 2] = 1
         topologyB = topologyA + len(coordsA)
-        framesB = frames_of_lines(coordsB, topologyB)
+        framesB = frames_of_lines(coordsB, topologyA)
 
         pdA = PointData(coordsA)
-        cdA = L2(topo=topologyA, frames=framesA)
+        cdA = L2(topology=topologyA, frames=framesA)
         pdB = PointData(coordsB)
-        cdB = L2(topo=topologyB, frames=framesB)
+        cdB = L2(topology=topologyB, frames=framesB)
         mesh = PolyData(A=LineData(pdA, cdA), B=LineData(pdB, cdB))
 
         self.assertTrue(mesh["A"].source() is mesh["A"])
         self.assertTrue(mesh["B"].source() is mesh["B"])
 
-        self.assertTrue(mesh.pd is None)
-        self.assertTrue(mesh.cd is None)
-        self.assertTrue(np.all(mesh["A"].pd.id == np.arange(5)))
-        self.assertTrue(np.all(mesh["B"].pd.id == np.arange(5, 10)))
-        self.assertTrue(np.all(mesh["A"].cd.db.id == np.arange(4)))
-        self.assertTrue(np.all(mesh["B"].cd.db.id == np.arange(4, 8)))
+        self.assertTrue(mesh.pointdata is None)
+        self.assertTrue(mesh.celldata is None)
+        self.assertTrue(np.all(mesh["A"].pointdata.id == np.arange(5)))
+        self.assertTrue(np.all(mesh["B"].pointdata.id == np.arange(5, 10)))
+        self.assertTrue(np.all(mesh["A"].celldata.id == np.arange(4)))
+        self.assertTrue(np.all(mesh["B"].celldata.id == np.arange(4, 8)))
 
     def test_multi_host_post_fed(self):
         coordsA, topologyA, framesA = self._gen_L2_mesh_data()
         coordsB, *_ = self._gen_L2_mesh_data()
         coordsB[:, 2] = 1
         topologyB = topologyA + len(coordsA)
-        framesB = frames_of_lines(coordsB, topologyB)
+        framesB = frames_of_lines(coordsB, topologyA)
 
         pdA = PointData(coordsA)
-        cdA = L2(topo=topologyA, frames=framesA)
+        cdA = L2(topology=topologyA, frames=framesA)
         pdB = PointData(coordsB)
-        cdB = L2(topo=topologyB, frames=framesB)
+        cdB = L2(topology=topologyB, frames=framesB)
         mesh = PolyData()
         mesh["A"] = LineData(pdA, cdA)
         mesh["B"] = LineData(pdB, cdB)
@@ -57,12 +57,12 @@ class TestPolyDataCreation(unittest.TestCase):
         self.assertTrue(mesh["A"].source() is mesh["A"])
         self.assertTrue(mesh["B"].source() is mesh["B"])
 
-        self.assertTrue(mesh.pd is None)
-        self.assertTrue(mesh.cd is None)
-        self.assertTrue(np.all(mesh["A"].pd.id == np.arange(5)))
-        self.assertTrue(np.all(mesh["B"].pd.id == np.arange(5, 10)))
-        self.assertTrue(np.all(mesh["A"].cd.db.id == np.arange(4)))
-        self.assertTrue(np.all(mesh["B"].cd.db.id == np.arange(4, 8)))
+        self.assertTrue(mesh.pointdata is None)
+        self.assertTrue(mesh.celldata is None)
+        self.assertTrue(np.all(mesh["A"].pointdata.id == np.arange(5)))
+        self.assertTrue(np.all(mesh["B"].pointdata.id == np.arange(5, 10)))
+        self.assertTrue(np.all(mesh["A"].celldata.id == np.arange(4)))
+        self.assertTrue(np.all(mesh["B"].celldata.id == np.arange(4, 8)))
 
     def test_single_host_post_fed(self):
         coordsA, topologyA, framesA = self._gen_L2_mesh_data()
@@ -73,8 +73,8 @@ class TestPolyDataCreation(unittest.TestCase):
         topologyB += len(coordsA)
 
         pd = PointData(coords)
-        cdA = L2(topo=topologyA, frames=framesA)
-        cdB = L2(topo=topologyB, frames=framesB)
+        cdA = L2(topology=topologyA, frames=framesA)
+        cdB = L2(topology=topologyB, frames=framesB)
         mesh = PolyData(pd)
         mesh["A"] = LineData(cdA)
         mesh["B"] = LineData(cdB)
@@ -82,13 +82,13 @@ class TestPolyDataCreation(unittest.TestCase):
         self.assertTrue(mesh["A"].source() is mesh)
         self.assertTrue(mesh["B"].source() is mesh)
 
-        self.assertTrue(mesh.pd is not None)
-        self.assertTrue(mesh.cd is None)
-        self.assertTrue(mesh["A"].pd is None)
-        self.assertTrue(mesh["B"].pd is None)
-        self.assertTrue(np.all(mesh.pd.id == np.arange(10)))
-        self.assertTrue(np.all(mesh["A"].cd.db.id == np.arange(4)))
-        self.assertTrue(np.all(mesh["B"].cd.db.id == np.arange(4, 8)))
+        self.assertTrue(mesh.pointdata is not None)
+        self.assertTrue(mesh.celldata is None)
+        self.assertTrue(mesh["A"].pointdata is None)
+        self.assertTrue(mesh["B"].pointdata is None)
+        self.assertTrue(np.all(mesh.pointdata.id == np.arange(10)))
+        self.assertTrue(np.all(mesh["A"].celldata.id == np.arange(4)))
+        self.assertTrue(np.all(mesh["B"].celldata.id == np.arange(4, 8)))
 
     def test_single_host_pre_fed(self):
         coordsA, topologyA, framesA = self._gen_L2_mesh_data()
@@ -99,39 +99,39 @@ class TestPolyDataCreation(unittest.TestCase):
         topologyB += len(coordsA)
 
         pd = PointData(coords)
-        cdA = L2(topo=topologyA, frames=framesA)
-        cdB = L2(topo=topologyB, frames=framesB)
+        cdA = L2(topology=topologyA, frames=framesA)
+        cdB = L2(topology=topologyB, frames=framesB)
         mesh = PolyData(pd, A=LineData(cdA), B=LineData(cdB))
 
         self.assertTrue(mesh["A"].source() is mesh)
         self.assertTrue(mesh["B"].source() is mesh)
 
-        self.assertTrue(mesh.pd is not None)
-        self.assertTrue(mesh.cd is None)
-        self.assertTrue(mesh["A"].pd is None)
-        self.assertTrue(mesh["B"].pd is None)
-        self.assertTrue(np.all(mesh.pd.id == np.arange(10)))
-        self.assertTrue(np.all(mesh["A"].cd.db.id == np.arange(4)))
-        self.assertTrue(np.all(mesh["B"].cd.db.id == np.arange(4, 8)))
+        self.assertTrue(mesh.pointdata is not None)
+        self.assertTrue(mesh.celldata is None)
+        self.assertTrue(mesh["A"].pointdata is None)
+        self.assertTrue(mesh["B"].pointdata is None)
+        self.assertTrue(np.all(mesh.pointdata.id == np.arange(10)))
+        self.assertTrue(np.all(mesh["A"].celldata.id == np.arange(4)))
+        self.assertTrue(np.all(mesh["B"].celldata.id == np.arange(4, 8)))
 
     def test_multi_host_remove_block(self):
         coordsA, topologyA, framesA = self._gen_L2_mesh_data()
         coordsB, *_ = self._gen_L2_mesh_data()
         coordsB[:, 2] = 1
         topologyB = topologyA + len(coordsA)
-        framesB = frames_of_lines(coordsB, topologyB)
+        framesB = frames_of_lines(coordsB, topologyA)
 
         pdA = PointData(coordsA)
-        cdA = L2(topo=topologyA, frames=framesA)
+        cdA = L2(topology=topologyA, frames=framesA)
         pdB = PointData(coordsB)
-        cdB = L2(topo=topologyB, frames=framesB)
+        cdB = L2(topology=topologyB, frames=framesB)
         mesh = PolyData(A=LineData(pdA, cdA), B=LineData(pdB, cdB))
 
         B = mesh["B"]
         del mesh["B"]
 
         self.assertTrue(B.is_root())
-        self.assertFalse(B.pd.has_id)
+        self.assertFalse(B.pointdata.has_id)
         self.assertTrue(B.pim is not None)
         self.assertTrue(B.cim is not None)
         self.assertTrue(np.all(np.sort(mesh.pim.generate_np(5)) == np.arange(5, 10)))
@@ -146,8 +146,8 @@ class TestPolyDataCreation(unittest.TestCase):
         topologyB += len(coordsA)
 
         pd = PointData(coords)
-        cdA = L2(topo=topologyA, frames=framesA)
-        cdB = L2(topo=topologyB, frames=framesB)
+        cdA = L2(topology=topologyA, frames=framesA)
+        cdB = L2(topology=topologyB, frames=framesB)
         mesh = PolyData(pd, A=LineData(cdA), B=LineData(cdB))
 
         B = mesh["B"]
@@ -156,5 +156,5 @@ class TestPolyDataCreation(unittest.TestCase):
         self.assertTrue(B.is_root())
         self.assertTrue(B.pim is not None)
         self.assertTrue(B.cim is not None)
-        self.assertTrue(np.all(mesh.pd.id == np.arange(10)))
+        self.assertTrue(np.all(mesh.pointdata.id == np.arange(10)))
         self.assertTrue(np.all(np.sort(mesh.cim.generate_np(4)) == np.arange(4, 8)))

@@ -12,9 +12,9 @@ class TestPointData(SigmaEpsilonTestCase):
     def test_pointdata(self):
         A = CartesianFrame(dim=3)
         coords = triangulate(size=(10, 10), shape=(10, 10))[0]
-        pd = PointData(coords=coords)
+        pd = PointData(x=coords)
         self.assertIsInstance(pd.frame, FrameLike)
-        pd = PointData(coords=coords, frame=A)
+        pd = PointData(x=coords, frame=A)
         self.assertIsInstance(pd.frame, FrameLike)
         nP = len(pd)
 
@@ -50,18 +50,18 @@ class TestPointDataMagicFunctions(SigmaEpsilonTestCase):
     def test_contains(self):
         A = CartesianFrame(dim=3)
         coords, *_ = triangulate(size=(100, 100), shape=(4, 4))
-        pd = PointData(coords=coords, frame=A)
+        pd = PointData(x=coords, frame=A)
         self.assertIn("x", pd)
 
         x = np.array([[0.0, 0.0, 0.0]], dtype=float)
-        pd = PointData(coords=x)
+        pd = PointData(x=x)
         pd["random_data"] = [1.0]
         self.assertIn("random_data", pd)
         self.assertFalse("__" in pd)
 
     def test_setitem(self):
         x = np.array([[0.0, 0.0, 0.0]], dtype=float)
-        pd = PointData(coords=x)
+        pd = PointData(x=x)
         pd["random_data"] = [1.0]
 
         with self.assertRaises(ValueError) as cm:
@@ -73,7 +73,7 @@ class TestPointDataMagicFunctions(SigmaEpsilonTestCase):
         )
 
         x = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], dtype=float)
-        pd = PointData(coords=x)
+        pd = PointData(x=x)
         pd["random_data"] = [[0.0], [0.0, 0.0]]
 
         with self.assertRaises(TypeError) as cm:
@@ -94,7 +94,7 @@ class TestPointDataMagicFunctions(SigmaEpsilonTestCase):
 
     def test_getitem(self):
         x = np.array([[0.0, 0.0, 0.0]], dtype=float)
-        pd = PointData(coords=x)
+        pd = PointData(x=x)
         pd["random_data"] = [1.0]
 
         self.assertTrue(len(pd["x"]) == 1)
@@ -103,7 +103,7 @@ class TestPointDataMagicFunctions(SigmaEpsilonTestCase):
 
     def test_hasattr(self):
         x = np.array([[0.0, 0.0, 0.0]], dtype=float)
-        pd = PointData(coords=x)
+        pd = PointData(x=x)
         pd["random_data"] = [1.0]
 
         self.assertTrue(hasattr(pd, "x"))
@@ -111,7 +111,7 @@ class TestPointDataMagicFunctions(SigmaEpsilonTestCase):
 
     def test_getattr(self):
         x = np.array([[10.0, 110.0, 50.0]], dtype=float)
-        pd = PointData(coords=x)
+        pd = PointData(x=x)
         random_data = [66.0]
         pd["random_data"] = random_data
         random_data = np.array(random_data)
@@ -124,62 +124,62 @@ class TestPointDataMagicFunctions(SigmaEpsilonTestCase):
 class TestPointDataExports(SigmaEpsilonTestCase):
     def setUp(self) -> None:
         x = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], dtype=float)
-        pd = PointData(coords=x)
+        pd = PointData(x=x)
         pd["random_data"] = [[0.0], [0.0, 0.0]]
         pd["random_data_2"] = [[0.0], [0.0]]
-        self.pd = pd
+        self.pointdata = pd
 
     def test_to_numpy(self):
-        self.assertIsInstance(self.pd.to_numpy("random_data_2"), np.ndarray)
+        self.assertIsInstance(self.pointdata.to_numpy("random_data_2"), np.ndarray)
 
     def test_to_ak(self):
-        arr = self.pd.to_ak()
+        arr = self.pointdata.to_ak()
         self.assertIsInstance(arr, Array)
-        arr = self.pd.to_ak(fields=["random_data"])
+        arr = self.pointdata.to_ak(fields=["random_data"])
         self.assertIsInstance(arr, Array)
 
-        arr = self.pd.to_ak(asarray=True)
+        arr = self.pointdata.to_ak(asarray=True)
         self.assertIsInstance(arr, Array)
-        arr = self.pd.to_ak(asarray=True, fields=["random_data"])
+        arr = self.pointdata.to_ak(asarray=True, fields=["random_data"])
         self.assertIsInstance(arr, Array)
 
     def test_to_akarray(self):
-        arr = self.pd.to_akarray()
+        arr = self.pointdata.to_akarray()
         self.assertIsInstance(arr, Array)
         arr[0]["random_data"]
 
-        arr = self.pd.to_akarray(fields=["random_data"])
+        arr = self.pointdata.to_akarray(fields=["random_data"])
         self.assertIsInstance(arr, Array)
 
     def test_to_akrecord(self):
-        arr = self.pd.to_akrecord()
+        arr = self.pointdata.to_akrecord()
         self.assertIsInstance(arr, Array)
         arr[0]["random_data"]
 
-        arr = self.pd.to_akrecord(fields=["random_data"])
+        arr = self.pointdata.to_akrecord(fields=["random_data"])
         self.assertIsInstance(arr, Array)
 
     def test_to_dict(self):
-        d = self.pd.to_dict()
+        d = self.pointdata.to_dict()
         self.assertIsInstance(d, dict)
         self.assertIn("random_data", d)
-        self.assertEqual(len(d), len(self.pd.db.fields))
+        self.assertEqual(len(d), len(self.pointdata.db.fields))
 
-        d = self.pd.to_dict(fields=["random_data"])
+        d = self.pointdata.to_dict(fields=["random_data"])
         self.assertIsInstance(d, dict)
         self.assertIn("random_data", d)
         self.assertEqual(len(d), 1)
 
     def test_to_list(self):
-        res = self.pd.to_list()
+        res = self.pointdata.to_list()
         self.assertIsInstance(res, list)
-        self.assertEqual(len(res), len(self.pd))
+        self.assertEqual(len(res), len(self.pointdata))
         self.assertIsInstance(res[0], dict)
         self.assertIn("random_data", res[0])
 
-        res = self.pd.to_list(fields=["random_data"])
+        res = self.pointdata.to_list(fields=["random_data"])
         self.assertIsInstance(res, list)
-        self.assertEqual(len(res), len(self.pd))
+        self.assertEqual(len(res), len(self.pointdata))
         self.assertIsInstance(res[0], dict)
         self.assertIn("random_data", res[0])
         self.assertEqual(len(res[0]), 1)

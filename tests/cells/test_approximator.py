@@ -5,7 +5,7 @@ import numpy as np
 from sigmaepsilon.core.testing import SigmaEpsilonTestCase
 from sigmaepsilon.math.utils import to_range_1d
 from sigmaepsilon.mesh.cells import H8, L2, L3, Q4, Q9
-from sigmaepsilon.mesh.geometry import PolyCellGeometry1d
+from sigmaepsilon.mesh.geometry import CellGeometry1d
 
 
 class TestLagrangianCellApproximator(SigmaEpsilonTestCase):
@@ -115,7 +115,7 @@ class TestLagrangianCellApproximator(SigmaEpsilonTestCase):
         self.assertTrue(np.allclose(target_values_, source_values))
 
     def test_custom_approximator_1d(self):
-        Custom1dCell: PolyCellGeometry1d = PolyCellGeometry1d.generate_class(
+        Custom1dCell: CellGeometry1d = CellGeometry1d.generate_class(
             number_of_nodes=4
         )
 

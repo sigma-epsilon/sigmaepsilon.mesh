@@ -67,8 +67,8 @@ def voxelize_cylinder(
         size=(Lxy, Lxy, Lz), shape=(nXY, nXY, nZ), eshape="H8", centralize=True
     )
     frame = CartesianFrame(dim=3) if frame is None else frame
-    pd = PointData(coords=coords, frame=frame)
-    cd = H8(topo=topo, frames=frame)
+    pd = PointData(x=coords, frame=frame)
+    cd = H8(topology=topo, frames=frame)
     c = PolyData(pd, cd).centers()
     r = (c[:, 0] ** 2 + c[:, 1] ** 2) ** (1 / 2)
     cond = (r <= radius[1]) & (r >= radius[0])

@@ -24,7 +24,7 @@ from sigmaepsilon.mesh.utils.numint import (
     Gauss_Legendre_Wedge_3x2,
     Gauss_Legendre_Wedge_3x3,
 )
-from sigmaepsilon.mesh.data import PolyCell
+from sigmaepsilon.mesh.data import CellData
 
 
 def _exact_triangle_monomial(a: int, b: int) -> float:
@@ -108,7 +108,7 @@ class TestNumint(SigmaEpsilonTestCase):
                 self.assertEqual(len(np.unique(n.round(12), axis=0)), len(n))
 
     def test_gauss_parser(self):
-        pc = PolyCell()
+        pc = CellData()
         parser = pc._parse_gauss_data
 
         quadratures = {

@@ -17,8 +17,8 @@ class TestTet(unittest.TestCase):
             try:
                 A = CartesianFrame(dim=3)
                 coords, topo, _ = triangulate(size=(Lx, Ly), shape=(nx, ny))
-                pd = PointData(coords=coords, frame=A)
-                cd = T3(topo=topo)
+                pd = PointData(x=coords, frame=A)
+                cd = T3(topology=topo)
                 mesh2d = TriMesh(pd, cd)
                 mesh3d = mesh2d.extrude(h=Lz, N=nz)
                 assert np.isclose(mesh3d.volume(), Lx * Ly * Lz)
@@ -69,8 +69,8 @@ class TestTet(unittest.TestCase):
         Lx, Ly, Lz, nx, ny, nz = 1.0, 1.0, 1.0, 2, 2, 2
         A = CartesianFrame(dim=3)
         coords, topo, _ = triangulate(size=(Lx, Ly), shape=(nx, ny))
-        pd = PointData(coords=coords, frame=A)
-        cd = T3(topo=topo)
+        pd = PointData(x=coords, frame=A)
+        cd = T3(topology=topo)
         mesh2d = TriMesh(pd, cd)
         mesh3d = mesh2d.extrude(h=Lz, N=nz)
 

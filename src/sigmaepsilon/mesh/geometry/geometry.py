@@ -17,18 +17,29 @@ from sigmaepsilon.core.meta import ABCMeta_Weak
 from sigmaepsilon.math import atleast1d, atleast2d, ascont
 from sigmaepsilon.math.utils import to_range_1d
 
-from ..typing import GeometryProtocol
+from .._deprecation import deprecated_names
+from ..typing import CellGeometryProtocol
 from ..utils import cell_center, cell_center_2d
 from ..utils.utils import global_shape_function_derivatives
 from ..cellapproximator import LagrangianCellApproximator
 from ..triang import triangulate
 
-
 __all__ = [
-    "PolyCellGeometry1d",
-    "PolyCellGeometry2d",
-    "PolyCellGeometry3d",
+    "CellGeometry1d",
+    "CellGeometry2d",
+    "CellGeometry3d",
 ]
+
+
+__getattr__ = deprecated_names(
+    __name__,
+    {
+        "PolyCellGeometry": ("sigmaepsilon.mesh.geometry", "CellGeometry"),
+        "PolyCellGeometry1d": ("sigmaepsilon.mesh.geometry", "CellGeometry1d"),
+        "PolyCellGeometry2d": ("sigmaepsilon.mesh.geometry", "CellGeometry2d"),
+        "PolyCellGeometry3d": ("sigmaepsilon.mesh.geometry", "CellGeometry3d"),
+    },
+)
 
 
 class ABC(metaclass=ABCMeta_Weak):
@@ -40,13 +51,13 @@ class ABC(metaclass=ABCMeta_Weak):
     __slots__ = ()
 
 
-class PolyCellGeometry(ABC):
+class CellGeometry(ABC):
     """
     Base class for classes that implement the geometry protocol.
 
     See Also
     --------
-    :class:`~sigmaepsilon.mesh.typing.geometry.GeometryProtocol`
+    :class:`~sigmaepsilon.mesh.typing.geometry.CellGeometryProtocol`
     """
 
     number_of_nodes: ClassVar[int]
@@ -54,7 +65,7 @@ class PolyCellGeometry(ABC):
     number_of_nodal_variables = 1
     vtk_cell_id: ClassVar[Optional[int]] = None
     meshio_cell_id: ClassVar[Optional[str]] = None
-    boundary_class: ClassVar[Optional["PolyCellGeometry"]] = None
+    boundary_class: ClassVar[Optional["CellGeometry"]] = None
     shape_function_evaluator: ClassVar[Optional[Callable]] = None
     shape_function_matrix_evaluator: ClassVar[Optional[Callable]] = None
     shape_function_derivative_evaluator: ClassVar[Optional[Callable]] = None
@@ -63,15 +74,15 @@ class PolyCellGeometry(ABC):
 
     @classmethod
     def generate_class(
-        cls, base: Optional[Union[GeometryProtocol, None]] = None, **kwargs
-    ) -> GeometryProtocol:
+        cls, base: Optional[Union[CellGeometryProtocol, None]] = None, **kwargs
+    ) -> CellGeometryProtocol:
         """
         A factory function that returns a custom 1d class.
 
         Parameters
         ----------
-        base: GeometryProtocol, Optional
-            A base class that implements the GeometryProtocol. If not
+        base: CellGeometryProtocol, Optional
+            A base class that implements the CellGeometryProtocol. If not
             provided, the class serves as a base.
         **kwargs: dict, Optional
             A dictionary of class attributes and their values.
@@ -85,12 +96,12 @@ class PolyCellGeometry(ABC):
         -------
         Define a custom 1d cell with 4 nodes:
 
-        >>> from sigmaepsilon.mesh.geometry import PolyCellGeometry1d
-        >>> CustomClass = PolyCellGeometry1d.generate_class(number_of_nodes=4)
+        >>> from sigmaepsilon.mesh.geometry import CellGeometry1d
+        >>> CustomClass = CellGeometry1d.generate_class(number_of_nodes=4)
 
         This is equivalent to:
 
-        >>> class CustomClass(PolyCellGeometry1d):
+        >>> class CustomClass(CellGeometry1d):
         ...     number_of_nodes = 4
         """
         base = cls if not base else base
@@ -463,7 +474,7 @@ class PolyCellGeometry(ABC):
         return LagrangianCellApproximator(cls, x)
 
 
-class PolyCellGeometry1d(PolyCellGeometry):
+class CellGeometry1d(CellGeometry):
     number_of_spatial_dimensions = 1
 
     @classmethod
@@ -513,7 +524,7 @@ class PolyCellGeometry1d(PolyCellGeometry):
         return np.array([0.0])
 
 
-class PolyCellGeometry2d(PolyCellGeometry):
+class CellGeometry2d(CellGeometry):
     number_of_spatial_dimensions = 2
 
     @classmethod
@@ -538,7 +549,7 @@ class PolyCellGeometry2d(PolyCellGeometry):
         return t
 
 
-class PolyCellGeometry3d(PolyCellGeometry):
+class CellGeometry3d(CellGeometry):
     number_of_spatial_dimensions = 3
 
     @classmethod
