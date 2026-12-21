@@ -95,6 +95,10 @@ test = [
     "fonttools>=4.43.0",
     "testbook>=0.4.2",
     "plotly>=5.24.1",
+    "pytest-xdist>=3.5.0",
+    "nbclient>=0.10.0",
+    "nbformat>=5.10.0",
+    "asciitree>=0.3.3",
 ]
 docs = [
     "ipython>=8.21.0,<9.0.0",

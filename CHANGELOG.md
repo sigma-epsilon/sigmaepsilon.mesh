@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Six notebooks of the documentation failed when they were run: `compound2`, `compound3`, `plotting`, `joint_cube`, `mesh_analysis` and `voxelize_stand` (#184). All notebooks of the documentation run on CI now.
+
 ## [3.6.0]
 
 ### Added
