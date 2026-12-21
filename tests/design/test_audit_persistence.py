@@ -1,9 +1,9 @@
 """
 Section 2.7 of the data model proposal: nothing round-trips through a file.
 
-The pickle test asserts the target behaviour and are strict
-``xfail`` until P1.5. The parquet test pins today's behaviour, which P7
-(persistence) replaces.
+The pickle test asserts the target behaviour, implemented by P1.5 (see also
+``tests/polydata/test_copy_and_pickle.py``). The parquet test pins today's
+behaviour, which P7 (persistence) replaces.
 """
 
 import pickle
@@ -16,7 +16,6 @@ from sigmaepsilon.mesh import PolyData
 pytestmark = pytest.mark.audit("2.7")
 
 
-@pytest.mark.xfail(strict=True, reason="DeepDict.__reduce__ drops pd and cd, P1.5")
 def test_pickle_keeps_point_and_cell_data(mixed_mesh: PolyData):
     loaded = pickle.loads(pickle.dumps(mixed_mesh))
 

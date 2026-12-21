@@ -1,6 +1,5 @@
 from typing import Union, Iterable, Generic, TypeVar, Optional
 from types import NoneType
-from copy import deepcopy
 
 import numpy as np
 from numpy import ndarray
@@ -134,28 +133,12 @@ class CellData(Generic[PolyDataLike, PointDataLike], AkWrapper, ABC_AkWrapper):
             if areas is not None:
                 self.A = areas
 
-    def __deepcopy__(self, memo: dict) -> "CellData":
-        return self.__copy__(memo)
+    def __copy__(self) -> "CellData":
+        result = type(self)(db=self.db)
 
-    def __copy__(self, memo: dict = None) -> "CellData":
-        cls = type(self)
-        is_deep = memo is not None
-
-        if is_deep:
-            copy_function = lambda x: deepcopy(x, memo)
-        else:
-            copy_function = lambda x: x
-
-        db = copy_function(self.db)
-
-        result = cls(db=db)
-        if is_deep:
-            memo[id(self)] = result
-
-        result_dict = result.__dict__
         for k, v in self.__dict__.items():
-            if not k in result_dict:
-                setattr(result, k, copy_function(v))
+            if k not in result.__dict__:
+                setattr(result, k, v)
 
         return result
 

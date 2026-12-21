@@ -1,0 +1,267 @@
+"""
+Round trips of meshes and their data through ``pickle`` and ``deepcopy``.
+"""
+
+import copy
+import pickle
+
+import numpy as np
+import pytest
+
+from sigmaepsilon.mesh import (
+    CartesianFrame,
+    LineData,
+    PointData,
+    PolyData,
+    TriMesh,
+    triangulate,
+)
+from sigmaepsilon.mesh.cells import H8, L2, T3
+from sigmaepsilon.mesh.data.akwrapper import AkWrapper
+from sigmaepsilon.mesh.grid import grid
+
+ROUND_TRIPS = {
+    "deepcopy": copy.deepcopy,
+    **{
+        f"pickle-{protocol}": (
+            lambda obj, protocol=protocol: pickle.loads(pickle.dumps(obj, protocol))
+        )
+        for protocol in range(pickle.HIGHEST_PROTOCOL + 1)
+    },
+}
+
+KEY = PolyData._pv_config_key_
+
+
+@pytest.fixture(params=ROUND_TRIPS.values(), ids=ROUND_TRIPS.keys())
+def round_trip(request):
+    return request.param
+
+
+@pytest.fixture
+def mesh() -> PolyData:
+    """
+    A nested mesh with point data, cell data, frames and user fields, where one
+    of the blocks has its own points and the blocks are of different types.
+    """
+    frame = CartesianFrame(dim=3).orient_new("Space", [0, 0, np.pi / 6], "XYZ")
+    frame._origo = np.array([1.0, 2.0, 3.0])
+    coords, topology = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
+
+    pd = PointData(coords=coords, frame=frame)
+    pd["temperature"] = np.arange(12, dtype=float)
+    pd.activity = np.arange(12) % 2 == 0
+    mesh = PolyData(pd)
+
+    solids = H8(topo=topology, frames=frame)
+    solids["density"] = np.array([1.0, 2.0])
+    mesh["parts", "solids"] = PolyData(solids)
+
+    beams = L2(topo=np.array([[0, 4], [4, 8], [2, 6]]), areas=np.array([1.0, 2.0, 3.0]))
+    mesh["parts", "beams"] = LineData(beams)
+    mesh["parts", "beams"].config[KEY]["color"] = "red"
+
+    x, triangles, _ = triangulate(size=(8, 6), shape=(3, 3))
+    mesh["plate"] = TriMesh(
+        PointData(coords=x, frame=CartesianFrame(dim=3)), T3(topo=triangles, t=0.5)
+    )
+    mesh["parts"]["material"] = {"name": "steel"}
+    mesh.name = "structure"
+    return mesh
+
+
+def assert_same_fields(a, b):
+    assert a.fields == b.fields
+    for field in a.fields:
+        x, y = a[field].to_numpy(), b[field].to_numpy()
+        # fields filled up by `to_standard_form` have NaN values
+        assert np.array_equal(x, y, equal_nan=x.dtype.kind == "f")
+
+
+def assert_same_mesh(a: PolyData, b: PolyData):
+    blocks_a = list(a.blocks(inclusive=True))
+    blocks_b = list(b.blocks(inclusive=True))
+    assert len(blocks_a) == len(blocks_b)
+
+    for x, y in zip(blocks_a, blocks_b):
+        assert type(x) is type(y)
+        assert list(x.keys()) == list(y.keys())
+        assert x.address == y.address
+        assert x.celltype is y.celltype
+        assert x.config == y.config
+
+        assert (x.pd is None) == (y.pd is None)
+        if x.pd is not None:
+            assert type(x.pd) is type(y.pd)
+            assert_same_fields(x.pd.db, y.pd.db)
+            assert type(x.pd.frame) is type(y.pd.frame)
+            assert np.array_equal(x.pd.frame.axes, y.pd.frame.axes)
+            assert np.array_equal(x.pd.frame.origo, y.pd.frame.origo)
+
+        assert (x.cd is None) == (y.cd is None)
+        if x.cd is not None:
+            assert type(x.cd) is type(y.cd)
+            assert_same_fields(x.cd.db.db, y.cd.db.db)
+
+
+def test_mesh(mesh: PolyData, round_trip):
+    result = round_trip(mesh)
+
+    assert result is not mesh
+    assert_same_mesh(mesh, result)
+    assert result.name == "structure"
+    assert result["parts"]["material"] == {"name": "steel"}
+
+
+def test_links_point_into_the_copy(mesh: PolyData, round_trip):
+    result = round_trip(mesh)
+
+    assert result.is_root()
+    for block in result.blocks(inclusive=True):
+        assert block.root is result
+        if block.pd is not None:
+            assert block.pd.container is block
+        if block.cd is not None:
+            assert block.cd.container is block
+            assert block.cd.pd is block.source().pd
+
+
+def test_copy_is_independent(mesh: PolyData, round_trip):
+    result = round_trip(mesh)
+    x = mesh.pd.x.copy()
+    axes = np.array(mesh.pd.frame.axes)
+
+    result.pd["temperature"] = np.zeros(12)
+    result["parts", "solids"].cd["density"] = np.zeros(2)
+    result["parts"]["material"]["name"] = "timber"
+    result["parts", "beams"].config[KEY]["color"] = "blue"
+    del result["plate"]
+    result.rotate("Space", [0, 0, 1.0], "XYZ")
+
+    assert not np.allclose(result.pd.x, x)
+    assert np.array_equal(mesh.pd.x, x)
+    assert np.array_equal(mesh.pd.frame.axes, axes)
+    assert np.array_equal(mesh.pd["temperature"].to_numpy(), np.arange(12))
+    assert np.array_equal(mesh["parts", "solids"].cd["density"].to_numpy(), [1, 2])
+    assert mesh["parts"]["material"] == {"name": "steel"}
+    assert mesh["parts", "beams"].config[KEY]["color"] == "red"
+    assert "plate" in mesh
+
+
+def test_copy_can_be_edited(mesh: PolyData, round_trip):
+    result = round_trip(mesh)
+    n_points, n_cells = result.pim.next, result.cim.next
+    x, triangles, _ = triangulate(size=(1, 1), shape=(2, 2))
+
+    result["new"] = TriMesh(PointData(coords=x), T3(topo=triangles))
+
+    assert np.array_equal(result["new"].pd.id, n_points + np.arange(len(x)))
+    assert np.array_equal(result["new"].cd.id, n_cells + np.arange(len(triangles)))
+    assert result.pd.x.flags.writeable == mesh.pd.x.flags.writeable
+
+
+def test_methods_of_the_copy(mesh: PolyData, round_trip):
+    result = round_trip(mesh)
+
+    assert result["plate"].area() == pytest.approx(48.0)
+    assert np.allclose(result.volumes(), mesh.volumes())
+    assert np.allclose(result.coords(), mesh.coords())
+
+
+def test_block_becomes_the_root_of_a_new_mesh(mesh: PolyData, round_trip):
+    result = round_trip(mesh["parts"])
+
+    assert result.is_root() and result.key is None
+    assert list(result.keys()) == ["solids", "beams", "material"]
+    assert np.array_equal(result["solids"].cd.id, [0, 1])
+    assert np.array_equal(result["beams"].cd.id, [2, 3, 4])
+    assert result.cim.next == 5
+    # the points of the mesh are still available through the cells
+    assert np.array_equal(result["solids"].cd.pd.x, mesh.pd.x)
+    # the original is left alone
+    assert np.array_equal(mesh["parts", "solids"].cd.id, [0, 1])
+    assert mesh["parts"].parent is mesh
+
+
+def test_block_without_point_data_shortcut(mesh: PolyData, round_trip):
+    # `to_standard_form` clears the reference of the cells to the points
+    mesh.to_standard_form()
+    result = round_trip(mesh)
+
+    assert_same_mesh(mesh, result)
+    assert result["plate"].source() is result
+
+
+def test_ids_set_by_the_user_are_kept(mesh: PolyData, round_trip):
+    mesh.pd.id = np.arange(100, 112)
+
+    assert np.array_equal(round_trip(mesh).pd.id, np.arange(100, 112))
+
+
+def test_copy_of_a_locked_mesh_is_not_locked(mesh: PolyData, round_trip):
+    mesh.lock(create_mappers=True)
+    result = round_trip(mesh)
+
+    assert mesh.locked
+    assert not result.locked
+    # the mappers refer to the blocks of the original, they are generated again
+    result.lock(create_mappers=True)
+    assert result.blocks_of_cells(0)[0] is result["parts", "solids"]
+
+
+def test_point_data(mesh: PolyData, round_trip):
+    result = round_trip(mesh.pd)
+
+    assert type(result) is PointData
+    assert result.container is None
+    assert_same_fields(mesh.pd.db, result.db)
+    assert np.array_equal(result.frame.axes, mesh.pd.frame.axes)
+    assert np.array_equal(result.frame.origo, [1.0, 2.0, 3.0])
+
+
+def test_point_data_without_frame(round_trip):
+    pd = PointData(np.zeros((4, 3)))
+
+    assert np.array_equal(round_trip(pd).frame.axes, np.eye(3))
+
+
+def test_cells(mesh: PolyData, round_trip):
+    cells = mesh["parts", "solids"].cd
+    result = round_trip(cells)
+
+    assert type(result) is H8
+    assert result.container is None
+    assert_same_fields(cells.db.db, result.db.db)
+    assert np.array_equal(result.pd.x, mesh.pd.x)
+    assert result.volume() == pytest.approx(cells.volume())
+
+
+def test_cell_data_and_wrapper(mesh: PolyData, round_trip):
+    db = mesh["parts", "solids"].cd.db
+    wrapper = AkWrapper(fields={"a": np.arange(3)})
+
+    assert type(round_trip(db)) is type(db)
+    assert_same_fields(db.db, round_trip(db).db)
+    assert type(round_trip(wrapper)) is AkWrapper
+    assert_same_fields(wrapper.db, round_trip(wrapper).db)
+
+
+def test_additional_attributes(mesh: PolyData, round_trip):
+    mesh.note = ["a"]
+    mesh.pd.note = ["b"]
+    mesh["plate"].cd.note = ["c"]
+    result = round_trip(mesh)
+
+    assert result.note == ["a"] and result.note is not mesh.note
+    assert result.pd.note == ["b"]
+    assert result["plate"].cd.note == ["c"]
+
+
+def test_shallow_copy_shares_the_data(mesh: PolyData):
+    keys = list(mesh.keys())
+    result = mesh.copy()
+
+    assert list(result.keys()) == keys
+    assert result.pd is mesh.pd
+    assert result["plate"].cd is mesh["plate"].cd
+    assert result["parts"]["material"] is mesh["parts"]["material"]

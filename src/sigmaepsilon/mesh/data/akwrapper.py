@@ -9,6 +9,8 @@ from awkward import Array as akArray, Record as akRecord
 from sigmaepsilon.core.wrapping import Wrapper
 from sigmaepsilon.core.typing import issequence
 
+from ._state import deepcopy_from_state
+
 AwkwardLike = Union[akArray, akRecord]
 
 
@@ -228,6 +230,15 @@ class AkWrapper(Wrapper):
             return self.db.to_list()
 
         return self.to_akrecord(*args, fields=fields).to_list()
+
+    def __getstate__(self) -> dict:
+        return self.__dict__.copy()
+
+    def __setstate__(self, state: dict) -> None:
+        self.__dict__.update(state)
+
+    def __deepcopy__(self, memo: dict) -> "AkWrapper":
+        return deepcopy_from_state(self, memo)
 
     def __len__(self) -> int:
         return len(self._wrapped)

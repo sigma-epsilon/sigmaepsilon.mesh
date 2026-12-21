@@ -12,7 +12,6 @@ from typing import (
     Callable,
 )
 from numbers import Number
-from copy import deepcopy
 
 import numpy as np
 from numpy import ndarray
@@ -31,6 +30,7 @@ from ..typing import (
     CellDataProtocol,
 )
 from .celldata import CellData
+from ._state import deepcopy_from_state
 from ..space import PointCloud, CartesianFrame
 from ..utils import (
     distribute_nodal_data_bulk,
@@ -1161,35 +1161,23 @@ class PolyCell(Generic[MeshDataLike, PointDataLike], ABC_PolyCell):
 
         self.db[index] = value
 
+    def __getstate__(self) -> dict:
+        # the container is left out, it is set by the container itself
+        state = self.__dict__.copy()
+        state["_container"] = None
+        return state
+
+    def __setstate__(self, state: dict) -> None:
+        self.__dict__.update(state)
+
     def __deepcopy__(self, memo: dict) -> "PolyCell":
-        return self.__copy__(memo)
+        return deepcopy_from_state(self, memo)
 
-    def __copy__(self, memo: Optional[Union[dict, None]] = None) -> "PolyCell":
-        cls = type(self)
-        is_deep = memo is not None
+    def __copy__(self) -> "PolyCell":
+        result = type(self)(db=self.db, pointdata=self.pointdata)
 
-        if is_deep:
-            copy_function = lambda x: deepcopy(x, memo)
-        else:
-            copy_function = lambda x: x
-
-        db = copy_function(self.db)
-
-        pd = self.pointdata
-        pd_copy = None
-        if pd is not None:
-            if is_deep:
-                pd_copy = memo.get(id(pd), None)
-            if pd_copy is None:
-                pd_copy = copy_function(pd)
-
-        result = cls(db=db, pointdata=pd_copy)
-        if is_deep:
-            memo[id(self)] = result
-
-        result_dict = result.__dict__
         for k, v in self.__dict__.items():
-            if not k in result_dict:
-                setattr(result, k, copy_function(v))
+            if k not in result.__dict__:
+                setattr(result, k, v)
 
         return result

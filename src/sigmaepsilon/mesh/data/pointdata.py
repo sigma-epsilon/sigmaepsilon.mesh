@@ -1,6 +1,5 @@
 from typing import Union, Iterable, Optional
 from types import NoneType
-from copy import deepcopy
 
 import numpy as np
 from numpy import ndarray
@@ -13,10 +12,10 @@ from sigmaepsilon.math.linalg.sparse import csr_matrix
 
 from ..typing.abcakwrapper import ABC_AkWrapper
 from .akwrapper import AkWrapper
+from ._state import frame_from_state, frame_to_state
 from ..space import CartesianFrame, PointCloud
 from ..typing import PolyDataProtocol
 from ..utils import collect_nodal_data
-
 
 __all__ = ["PointData"]
 
@@ -115,40 +114,24 @@ class PointData(AkWrapper, ABC_AkWrapper):
         super().__init__(*args, wrap=wrap, fields=fields, **kwargs)
         self._container = container
 
-    def __deepcopy__(self, memo):
-        return self.__copy__(memo)
+    def __getstate__(self) -> dict:
+        # the container is left out, it is set by the container itself
+        state = super().__getstate__()
+        state["_container"] = None
+        state["_frame"] = frame_to_state(self._frame)
+        return state
 
-    def __copy__(self, memo=None):
-        cls = type(self)
-        is_deep = memo is not None
+    def __setstate__(self, state: dict) -> None:
+        super().__setstate__(state)
+        self._frame = frame_from_state(state["_frame"])
 
-        if is_deep:
-            copy_function = lambda x: deepcopy(x, memo)
-        else:
-            copy_function = lambda x: x
-
-        db = copy_function(self.db)
-        f = self.frame
-
-        if f is not None:
-            axes = copy_function(f.axes)
-            if is_deep:
-                memo[id(f.axes)] = axes
-            frame_cls = type(f)
-            frame = frame_cls(axes)
-        else:
-            frame = None
-
-        result = cls(db=db, frame=frame)
-
-        if is_deep:
-            memo[id(self)] = result
-
-        result_dict = result.__dict__
+    def __copy__(self) -> "PointData":
+        frame = frame_from_state(frame_to_state(self.frame))
+        result = type(self)(db=self.db, frame=frame)
 
         for k, v in self.__dict__.items():
-            if not k in result_dict:
-                setattr(result, k, copy_function(v))
+            if k not in result.__dict__:
+                setattr(result, k, v)
 
         return result
 

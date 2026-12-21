@@ -1,4 +1,5 @@
 from copy import copy, deepcopy
+import copyreg
 from typing import (
     Iterator,
     Union,
@@ -38,6 +39,7 @@ from ..typing import (
 )
 
 from .akwrapper import AkWrapper
+from ._state import deepcopy_from_state
 from .pointdata import PointData
 from .polycell import PolyCell
 from .polycell import PolyCell
@@ -196,87 +198,114 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
             self.celltype = self.celldata.__class__
             self.celldata.container = self
 
-    def __deepcopy__(self, memo):
-        return self.__copy__(memo)
+    def __getstate__(self) -> dict:
+        # The parent, the key and the mappers are left out, they are restored or
+        # generated again by the parent and by `lock`.
+        attributes = self.__dict__.copy()
+        attributes["_cid2bid"] = None
+        attributes["_bid2b"] = None
 
-    def __copy__(self, memo=None):
-        cls = type(self)
-        is_deep = memo is not None
+        ids = None
+        if self.is_root():
+            cds = (b.celldata.db for b in self.cellblocks(inclusive=True))
+            pds = (b.pointdata for b in self.pointblocks(inclusive=True))
+            ids = {
+                "cells": [cd.id if cd.has_id else None for cd in cds],
+                "points": [pd.id if pd.has_id else None for pd in pds],
+            }
 
-        if is_deep:
-            copy_function = lambda x: deepcopy(x, memo)
+        return {
+            "attributes": attributes,
+            "name": self._name,
+            "items": list(self.items()),
+            "ids": ids,
+        }
+
+    def __setstate__(self, state: dict) -> None:
+        self._parent = None
+        self._key = None
+        self._locked = None
+        self._name = state["name"]
+        self.__dict__.update(state["attributes"])
+
+        if self.pointdata is not None:
+            self.pointdata.container = self
+
+        if self.celldata is not None:
+            self.celldata.container = self
+
+        # The items are set without the hooks of `DeepDict`, because those would
+        # generate new indices.
+        for key, value in state["items"]:
+            dict.__setitem__(self, key, value)
+            if isinstance(value, DeepDict):
+                value._parent = self
+                value._key = key
+            if isinstance(value, PolyData):
+                value._point_index_manager = None
+                value._cell_index_manager = None
+
+        ids = state["ids"]
+
+        if ids is None:
+            # The block was part of a mesh. If it was copied together with its
+            # parent, the root overwrites these indices with the original ones,
+            # otherwise the block is the root of a new mesh.
+            self._point_index_manager = IndexManager()
+            self._cell_index_manager = IndexManager()
+            self._generate_ids()
         else:
-            copy_function = lambda x: x
+            for b, id in zip(self.cellblocks(inclusive=True), ids["cells"]):
+                if id is not None:
+                    b.celldata.db.id = id
+            for b, id in zip(self.pointblocks(inclusive=True), ids["points"]):
+                if id is not None:
+                    b.pointdata.id = id
 
-        frame_cls = self._frame_class_
+    def __reduce__(self) -> tuple:
+        # The items are part of the state. The implementation of `DeepDict` returns
+        # the items only, without the attributes that hold the data.
+        return copyreg.__newobj__, (type(self),), self.__getstate__()
 
-        # initialize result
-        if self.frame is not None:
-            f = self.frame
-            ax = copy_function(f.axes)
-            if is_deep:
-                memo[id(f.axes)] = ax
-            frame = frame_cls(ax)
-        else:
-            frame = None
-        result = cls(frame=frame)
-        if is_deep:
-            memo[id(self)] = result
+    def __deepcopy__(self: PolyDataLike, memo: dict) -> PolyDataLike:
+        return deepcopy_from_state(self, memo)
+
+    def __copy__(self: PolyDataLike) -> PolyDataLike:
+        result = type(self)()
 
         # self
         if self.pointdata is not None:
-            result.pointdata = copy_function(self.pointdata)
+            result.pointdata = self.pointdata
 
         if self.celldata is not None:
-            result.celldata = copy_function(self.celldata)
+            result.celldata = self.celldata
 
         for k, v in self.items():
             if not isinstance(v, PolyData):
-                result[k] = copy_function(v)
-
-        result_dict = result.__dict__
+                result[k] = v
 
         for k, v in self.__dict__.items():
-            if not k in result_dict:
-                setattr(result, k, copy_function(v))
+            if k not in result.__dict__:
+                setattr(result, k, v)
 
         # children
         l0 = len(self.address)
         for b in self.blocks(inclusive=False, deep=True):
-            pd, cd, bframe = None, None, None
             addr = b.address
 
             if len(addr) > l0:
-                # pointdata
-                if b.pointdata is not None:
-                    pd = copy_function(b.pd)
-                    # block frame
-                    f = b.frame
-                    ax = copy_function(f.axes)
-
-                    if is_deep:
-                        memo[id(f.axes)] = ax
-
-                    bframe = frame_cls(ax)
-
-                # celldata
-                if b.celldata is not None:
-                    cd = copy_function(b.cd)
-
                 # mesh object
-                pd_result = PolyData(pd, cd, frame=bframe)
-                result[addr[l0:]] = pd_result
+                b_result = PolyData(b.pointdata, b.celldata)
+                result[addr[l0:]] = b_result
 
                 # other data
                 for k, v in b.items():
                     if not isinstance(v, PolyData):
-                        pd_result[k] = copy_function(v)
-
-                pd_result_dict = pd_result.__dict__
+                        b_result[k] = v
 
                 for k, v in b.__dict__.items():
-                    if not k in pd_result_dict:
-                        setattr(pd_result, k, copy_function(v))
+                    if k not in b_result.__dict__:
+                        setattr(b_result, k, v)
 
         return result
 
@@ -289,6 +318,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataLike, PolyCellLik
     def deepcopy(self: PolyDataLike) -> PolyDataLike:
         """
         Returns a deep copy.
+
+        The copy has everything the original has, including the configuration, the
+        types of the blocks and the global indices, but it is not locked. If the
+        object is part of a mesh, the copy is the root of a new mesh, with its own
+        global indices.
         """
         return deepcopy(self)
 
