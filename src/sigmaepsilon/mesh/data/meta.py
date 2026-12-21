@@ -28,7 +28,10 @@ class DataMeta(ABCMeta_Weak):
     - A class that sets `data_class` is a cell type written before version 3.6, with
       its data in a separate object. It keeps working in 3.x, with a warning.
     - It checks the nested `Geometry` of cell types, and registers them by the VTK
-      and meshio identifiers of the geometry.
+      and meshio identifiers of the geometry. An identifier is registered once, by
+      the first class that has it: these are the cell types of `sigmaepsilon.mesh`,
+      which are imported with the package. A subclass, such as a finite element of
+      another package, doesn't change what files are read as.
     """
 
     def __new__(metaclass, name, bases, namespace, *args, **kwargs):
@@ -88,8 +91,8 @@ class DataMeta(ABCMeta_Weak):
 
         vtk_cell_id = getattr(cls.Geometry, "vtk_cell_id", None)
         if isinstance(vtk_cell_id, int):
-            vtk_to_celltype[vtk_cell_id] = cls
-            meshio_to_celltype[vtk_to_meshio_type[vtk_cell_id]] = cls
+            vtk_to_celltype.setdefault(vtk_cell_id, cls)
+            meshio_to_celltype.setdefault(vtk_to_meshio_type[vtk_cell_id], cls)
 
 
 class ABC_Data(metaclass=DataMeta):
