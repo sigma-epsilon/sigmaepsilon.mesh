@@ -22,9 +22,9 @@ class TestPolyDataSingleBlock(SigmaEpsilonTestCase):
     def setUp(self) -> None:
         A = StandardFrame(dim=3)
         coords, topo, _ = triangulate(size=(100, 100), shape=(4, 4))
-        pd = PointData(coords=coords, frame=A)
+        pd = PointData(x=coords, frame=A)
         pd["random_data"] = np.random.rand(coords.shape[0])
-        cd = T3(topo=topo, frames=A)
+        cd = T3(topology=topo, frames=A)
         cd["random_data"] = np.random.rand(topo.shape[0])
         tri = TriMesh(cd, pd)
         self.mesh = tri
@@ -73,21 +73,21 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
         A = StandardFrame(dim=3)
 
         coords, topo, _ = triangulate(size=(100, 100), shape=(4, 4))
-        pd = PointData(coords=coords, frame=A)
+        pd = PointData(x=coords, frame=A)
         pd["random_data"] = np.random.rand(coords.shape[0])
-        cd = T3(topo=topo, frames=A)
+        cd = T3(topology=topo, frames=A)
         cd["random_data"] = np.random.rand(topo.shape[0])
         tri = TriMesh(pd, cd)
 
         coords, topo = grid(size=(100, 100), shape=(4, 4), eshape="Q4")
-        pd = PointData(coords=coords, frame=A)
-        cd = Q4(topo=topo, frames=A)
+        pd = PointData(x=coords, frame=A)
+        cd = Q4(topology=topo, frames=A)
         cd["random_data"] = np.random.rand(topo.shape[0])
         grid2d = PolyData(pd, cd)
 
         coords, topo = grid(size=(100, 100, 20), shape=(4, 4, 2), eshape="H8")
-        pd = PointData(coords=coords, frame=A)
-        cd = H8(topo=topo, frames=A)
+        pd = PointData(x=coords, frame=A)
+        cd = H8(topology=topo, frames=A)
         cd["random_data"] = np.random.rand(topo.shape[0])
         grid3d = PolyData(pd, cd)
 
@@ -126,8 +126,8 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
         self.assertIsInstance(mesh.point_fields, Iterable)
         self.assertIsInstance(mesh.cell_fields, Iterable)
 
-        self.assertIsInstance(mesh["grids", "Q4"].cd.frames, np.ndarray)
-        mesh["grids", "Q4"].cd.frames = mesh["grids", "Q4"].cd.frames
+        self.assertIsInstance(mesh["grids", "Q4"].celldata.frames, np.ndarray)
+        mesh["grids", "Q4"].celldata.frames = mesh["grids", "Q4"].celldata.frames
 
         mesh._in_all_pointdata_("_")
         mesh._in_all_celldata_("_")
@@ -183,9 +183,9 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
         self.assertIsNot(mesh, mesh_copy)
 
         # Check if the data attributes are the same (shallow copy)
-        self.assertIs(mesh.pd, mesh_copy.pd)
+        self.assertIs(mesh.pointdata, mesh_copy.pointdata)
         for block, block_copy in zip(mesh.cellblocks(), mesh_copy.cellblocks()):
-            self.assertIs(block.cd, block_copy.cd)
+            self.assertIs(block.celldata, block_copy.celldata)
 
     def test_deepcopy(self):
         mesh: PolyData = self.mesh
@@ -195,9 +195,9 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
         self.assertIsNot(mesh, mesh_copy)
 
         # Check if the data attributes are the same (shallow copy)
-        self.assertIsNot(mesh.pd, mesh_copy.pd)
+        self.assertIsNot(mesh.pointdata, mesh_copy.pointdata)
         for block, block_copy in zip(mesh.cellblocks(), mesh_copy.cellblocks()):
-            self.assertIsNot(block.cd, block_copy.cd)
+            self.assertIsNot(block.celldata, block_copy.celldata)
 
     def test_nodal_distribution_factors(self):
         ndf = self.mesh.nodal_distribution_factors()
@@ -239,8 +239,8 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
     def test_replace(self):
         A = StandardFrame(dim=3)
         coords, topo, _ = triangulate(size=(100, 100), shape=(4, 4))
-        pd = PointData(coords=coords, frame=A)
-        cd = T3(topo=topo, frames=A)
+        pd = PointData(x=coords, frame=A)
+        cd = T3(topology=topo, frames=A)
         tri = TriMesh(pd, cd)
         self.mesh.unlock()
         self.mesh["tri", "T3"] = tri
@@ -267,8 +267,8 @@ class TestSurfaceExtraction(unittest.TestCase):
 
         frame = CartesianFrame(dim=3)
 
-        pd = PointData(coords=coords, frame=frame)
-        cd = H8(topo=topo, frames=frame)
+        pd = PointData(x=coords, frame=frame)
+        cd = H8(topology=topo, frames=frame)
 
         mesh = PolyData(pd, cd)
         surface = mesh.surface()

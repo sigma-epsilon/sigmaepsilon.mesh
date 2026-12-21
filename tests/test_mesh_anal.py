@@ -46,8 +46,8 @@ class TestMeshAnalysis(unittest.TestCase):
         size = 80, 60, 20
         shape = 10, 8, 4
         coords, topo = grid(size=size, shape=shape, eshape="H8")
-        pd = PointData(coords=coords)
-        cd = H8(topo=topo)
+        pd = PointData(x=coords)
+        cd = H8(topology=topo)
         mesh = PolyData(pd, cd)
         mesh.k_nearest_cell_neighbours(k=3, knn_options=dict(max_distance=10.0))[:5]
 

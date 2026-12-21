@@ -5,8 +5,8 @@ import numpy as np
 from numpy import ndarray
 from sympy import symbols
 
-from ..geometry import PolyCellGeometry3d
-from ..data.polycell import PolyCell
+from ..geometry import CellGeometry3d
+from ..data.celldata import CellData3d
 from ..utils.cells.tet4 import (
     shp_TET4_multi,
     dshp_TET4_multi,
@@ -18,14 +18,14 @@ from ..utils.tet import vol_tet_bulk
 from ..utils.utils import cells_coords
 
 
-class TET4(PolyCell):
+class TET4(CellData3d):
     """
     Class for 4-node tetrahedra.
     """
 
     label = "TET4"
 
-    class Geometry(PolyCellGeometry3d):
+    class Geometry(CellGeometry3d):
         number_of_nodes = 4
         vtk_cell_id = 10
         shape_function_evaluator = shp_TET4_multi

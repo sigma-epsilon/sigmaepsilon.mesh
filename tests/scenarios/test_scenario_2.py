@@ -153,8 +153,8 @@ class TestScenario2(unittest.TestCase):
         coords_grid, topo_grid = grid(
             size=(Lx * 0.99, Ly * 0.99), shape=(N, N), eshape="Q4", centralize=True
         )
-        pd = PointData(coords=coords_grid, frame=GlobalFrame)
-        cd = Q4(topo=topo_grid)
+        pd = PointData(x=coords_grid, frame=GlobalFrame)
+        cd = Q4(topology=topo_grid)
         Grid = PolyData(pd, cd)
         grid_centers = Grid.centers()[:, :2]
 
@@ -229,10 +229,10 @@ class TestScenario2(unittest.TestCase):
             database[face]["topo"] = f_topo
 
         cubepoints = np.vstack(points)
-        pd = PointData(coords=cubepoints, frame=GlobalFrame)
+        pd = PointData(x=cubepoints, frame=GlobalFrame)
         cube = PolyData(pd)
         for face in frames:
-            cd = T3(topo=database[face]["topo"])
+            cd = T3(topology=database[face]["topo"])
             cube[face] = PolyData(cd)
 
 

@@ -1,0 +1,104 @@
+# The rules of Prospector. Codacy uses this file if the option "Configuration file" is
+# turned on for Prospector on the page "Code patterns" of the repository. It replaces
+# the patterns selected there. Run the same checks locally with
+#
+#   uvx "prospector==1.21.0" src
+#
+# Codacy runs Pylint and Bandit as separate tools.
+
+strictness: none
+test-warnings: true
+doc-warnings: true
+max-line-length: 88
+ignore-paths:
+  - docs
+
+pylint:
+  run: false
+
+dodgy:
+  run: false
+
+profile-validator:
+  run: false
+
+pyflakes:
+  run: true
+  disable:
+    # Deprecated names in `__all__` are resolved by the `__getattr__` of the module, see
+    # `_deprecation.py`. Pylint checks undefined names in `__all__` too.
+    - F822
+    # `from x import *` in the `__init__.py` files
+    - F403
+
+mccabe:
+  run: true
+  options:
+    max-complexity: 15
+
+# Black formats the code, only the rules that it doesn't cover are left. The codes that
+# start with N are about names.
+pycodestyle:
+  run: true
+  options:
+    max-line-length: 88
+  disable:
+    - E203
+    - E501
+    - E701
+    - E704
+    - E731
+    - W503
+    - W504
+    # names like `nE` and `T3_M`, which follow the notation of the literature
+    - N801
+    - N802
+    - N803
+    - N806
+    - N815
+    # the first argument of class properties, metaclasses and nested functions
+    - N804
+    - N805
+    # the case of names in `import x as y`
+    - N811
+    - N812
+    - N813
+    - N814
+
+# The docstrings follow the numpydoc style, with the summary on the second line. Methods
+# with an obvious meaning, like `__len__`, don't need a docstring.
+pydocstyle:
+  run: true
+  disable:
+    # missing docstrings
+    - D100
+    - D101
+    - D102
+    - D103
+    - D104
+    - D105
+    - D106
+    - D107
+    # blank lines and layout
+    - D200
+    - D202
+    - D203
+    - D204
+    - D205
+    - D212
+    - D213
+    - D215
+    # wording of the summary
+    - D400
+    - D401
+    - D402
+    - D403
+    - D404
+    - D415
+    # format of the sections
+    - D406
+    - D407
+    - D408
+    - D409
+    - D413
+    - D416

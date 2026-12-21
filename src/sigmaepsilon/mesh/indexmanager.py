@@ -7,7 +7,9 @@ from numpy import ndarray
 
 class IndexManager:
     """
-    Manages and index set by generating and recycling indices.
+    Manages an index set by generating and recycling indices.
+
+    An index that is in use is never handed out again until it is recycled.
 
     Examples
     --------
@@ -34,6 +36,7 @@ class IndexManager:
 
     def __init__(self, start: int = 0):
         self.queue = []
+        self.start = start
         self.next = start
 
     def generate_np(self, n: int = 1) -> Union[int, ndarray]:
@@ -61,7 +64,7 @@ class IndexManager:
                     res = copy(self.queue)
                     res.extend(range(self.next, self.next + n - nQ))
                     self.queue = []
-                self.next += n - nQ
+                    self.next += n - nQ
         else:
             if n == 1:
                 res = self.next
@@ -70,12 +73,68 @@ class IndexManager:
             self.next += n
         return res
 
+    def in_use(self, ids: Iterable[int]) -> ndarray:
+        """
+        Tells which indices are in use, that is, generated and not recycled.
+
+        Parameters
+        ----------
+        ids: Iterable[int]
+            The indices to check.
+
+        Returns
+        -------
+        numpy.ndarray
+            A 1d boolean array with one value for every item of `ids`.
+
+        Examples
+        --------
+        >>> from sigmaepsilon.mesh.indexmanager import IndexManager
+        >>> im = IndexManager()
+        >>> im.generate(3)
+        [0, 1, 2]
+        >>> im.recycle(1)
+        >>> im.in_use([0, 1, 2, 3]).tolist()
+        [True, False, True, False]
+        """
+        ids = np.asarray(ids if isinstance(ids, ndarray) else list(ids))
+        generated = (ids >= self.start) & (ids < self.next)
+        return generated & ~np.isin(ids, self.queue)
+
     def recycle(self, *args) -> None:
         """
         Recycles some indices.
+
+        Parameters
+        ----------
+        *args: int or Iterable[int]
+            The indices to recycle. All of them must be in use.
+
+        Raises
+        ------
+        ValueError
+            If an index is not in use, or if it is listed more than once. In this
+            case none of the indices are recycled.
         """
+        ids = []
         for a in args:
             if isinstance(a, Iterable):
-                self.queue.extend(a)
+                ids.extend(a)
             else:
-                self.queue.append(a)
+                ids.append(a)
+
+        if len(ids) == 0:
+            return
+
+        values, counts = np.unique(ids, return_counts=True)
+
+        if np.any(counts > 1):
+            raise ValueError(
+                f"Indices listed more than once: {values[counts > 1].tolist()}"
+            )
+
+        in_use = self.in_use(values)
+        if not np.all(in_use):
+            raise ValueError(f"Indices not in use: {values[~in_use].tolist()}")
+
+        self.queue.extend(ids)

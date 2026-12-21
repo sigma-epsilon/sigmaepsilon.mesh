@@ -14,12 +14,12 @@ pytestmark = pytest.mark.audit("2.1")
 
 
 def test_point_and_cell_data_use_different_prefixes(mixed_mesh: PolyData):
-    assert mixed_mesh.pd.db.fields == ["__x", "__id"]
-    assert mixed_mesh["Solids"].cd.db.fields == ["_topology", "_frames", "_id"]
+    assert mixed_mesh.pointdata.db.fields == ["__x", "__id"]
+    assert mixed_mesh["Solids"].celldata.fields == ["_topology", "_frames", "_id"]
 
 
 def test_writing_an_internal_name_overwrites_the_global_ids(mixed_mesh: PolyData):
-    db = mixed_mesh["Solids"].cd.db
+    db = mixed_mesh["Solids"].celldata
     assert np.all(db.id == [0, 1])
 
     db["_id"] = np.zeros(2, dtype=int)
@@ -28,7 +28,7 @@ def test_writing_an_internal_name_overwrites_the_global_ids(mixed_mesh: PolyData
 
 
 def test_read_by_key_is_mapped_but_write_by_key_is_not(mixed_mesh: PolyData):
-    db = mixed_mesh["Solids"].cd.db
+    db = mixed_mesh["Solids"].celldata
     topology = db.nodes
     users_array = np.full((2, 8), 99)
 
@@ -41,7 +41,7 @@ def test_read_by_key_is_mapped_but_write_by_key_is_not(mixed_mesh: PolyData):
 def test_fields_argument_remaps_public_names_onto_internal_fields():
     topology = np.array([[0, 1, 2], [1, 2, 3]])
     cd = CellData(
-        topo=topology,
+        topology=topology,
         fields={"t": np.array([5.0, 6.0]), "id": np.array([7, 8])},
     )
 
@@ -53,8 +53,8 @@ def test_fields_argument_remaps_public_names_onto_internal_fields():
 def test_internal_names_leak_into_fields_and_exports(mixed_mesh: PolyData, tmp_path):
     import awkward as ak
 
-    pd = mixed_mesh.pd
-    cd = mixed_mesh["Solids"].cd.db
+    pd = mixed_mesh.pointdata
+    cd = mixed_mesh["Solids"].celldata
 
     assert "__x" in pd.fields
     assert "_topology" in cd.fields

@@ -22,8 +22,8 @@ def _get_shape_function_evaluator(cls: Any) -> Callable:
         return shp_fnc
     except AttributeError:
         raise TypeError(
-            "Invalid type. The cell must be an instance of PolyCell"
-            " or implement the PolyCellGeometry protocol."
+            "Invalid type. The cell must be an instance of CellData"
+            " or implement the CellGeometry protocol."
         )
 
 
@@ -100,7 +100,7 @@ class LagrangianCellApproximator:
 
     Parameters
     ----------
-    cell_class: :class:`~sigmaepsilon.mesh.data.polycell.PolyCell`
+    cell_class: :class:`~sigmaepsilon.mesh.data.celldata.CellData`
         A Lagrangian cell class that provides the batteries for interpolation.
         The capabilities of this class determines the nature and accuracy of the
         interpolation/extrapolation.

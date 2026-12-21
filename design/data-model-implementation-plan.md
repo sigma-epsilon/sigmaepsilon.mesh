@@ -2,7 +2,7 @@
 
 **Implements:** [data-model-proposal.md](data-model-proposal.md). Section numbers (§) refer to the proposal.
 
-**Status:** in progress (current phase: P0). Progress is tracked per work package in section 2.
+**Status:** in progress (current phase: P2). Progress is tracked per work package in section 2.
 
 **Baseline:** `main` at `ad942db`, version 3.4.3, Python ≥ 3.10.
 
@@ -76,42 +76,42 @@ Each phase lists its work packages, the files touched, the tests that close it, 
 
 **Tracking progress.** The `Status` column of each work package is `–` (not started), `in progress` or `done`, followed by the pull request that brought it to `dev` (`done (#PR)`), which for most packages is the PR of their phase. The heading of a phase says `not started`, `in progress` or `released in x.y`, and the status line at the top of the file names the current phase. Update the row in the commit that does the work, so the plan and the code never disagree.
 
-### P0. Preparation (no release) — in progress
+### P0. Preparation (no release) — done
 
 | # | Work | Files | Status |
 |---|---|---|---|
 | P0.1 | Add `pydantic>=2` as a direct dependency (today it only comes through `sigmaepsilon.math`). Add `typing_extensions` for `Self` (Python 3.10). The `hdf5` extra with `h5py` is added in P7.5, where it is first used. | `pyproject.toml`, `uv.lock` | done (#177) |
 | P0.2 | Characterization tests for every finding of §2 that the proposal changes, each marked with the section it comes from. They assert today's behaviour where it is going to change, and are `xfail(strict=True)` where they assert the target behaviour of a bug. | `tests/design/test_audit_*.py` (new) | done (#179) |
-| P0.3 | Benchmarks for the numbers quoted in §2: `to_ak` on 216k H8 cells (2.9 s), memory of shared frames (2160 bytes for 30 cells), and `topology()` / `volumes()` on a large mixed subtree. Plain scripts, not part of CI. | `benchmarks/` (new) | done |
-| P0.4 | Inventory of what `solid.fem` and `solid.material` use from `mesh`: `_attr_map_`, `_wrapped`, `PolyCell`, `data_class`, `.db`, `_init_config_`, `pd`/`cd`, `coords=`/`topo=`. Kept as a checklist sorted by work package; each fem port PR copies the items of its phase. | `design/dependants-inventory.md` (new) | done |
+| P0.3 | Benchmarks for the numbers quoted in §2: `to_ak` on 216k H8 cells (2.9 s), memory of shared frames (2160 bytes for 30 cells), and `topology()` / `volumes()` on a large mixed subtree. Plain scripts, not part of CI. | `benchmarks/` (new) | done (#180) |
+| P0.4 | Inventory of what `solid.fem` and `solid.material` use from `mesh`: `_attr_map_`, `_wrapped`, `PolyCell`, `data_class`, `.db`, `_init_config_`, `pd`/`cd`, `coords=`/`topo=`. Kept as a checklist sorted by work package; each fem port PR copies the items of its phase. | `design/dependants-inventory.md` (new) | done (#180) |
 
 **Exit:** characterization tests merged; the inventory lists every use site.
 
-### P1. Bugs and pickling — release 3.5 (§2.7, §2.8, §6 step 1) — not started
+### P1. Bugs and pickling — release 3.5 (§2.7, §2.8, §6 step 1) — done, to be released
 
 | # | Work | Files | Status |
 |---|---|---|---|
-| P1.1 | `CellData.set_nodal_distribution_factors`: look up the key correctly and index with `_id`. | `data/celldata.py` | – |
-| P1.2 | `AkWrapper.to_dict` / `to_list`: copy `fields` instead of extending the caller's list. | `data/akwrapper.py` | – |
-| P1.3 | `IndexManager.generate`: advance the counter only by the ids generated beyond the queue. `recycle`: raise `ValueError` for ids not in use, negative ids and duplicates. | `indexmanager.py` | – |
-| P1.4 | `PointCloud.closest` / `furthest`: return `self.inds[id]`. `index_of_furthest`: infer the frame from the shape of the input like `index_of_closest`; fix its docstring. | `space/pointcloud.py` | – |
-| P1.5 | `pickle` and `deepcopy` of `PolyData`, `PointData` and cells through `__getstate__` / `__setstate__` (and `__reduce__` on `PolyData`, since `DeepDict.__reduce__` passes only the items). | `data/polydata.py`, `data/pointdata.py`, `data/celldata.py`, `data/polycell.py` | – |
-| P1.6 | `pvplot` works on a copy of the resolved config instead of popping `color` from the stored one (§2.5, third bullet). The rest of §2.5 is fixed by P6. | `plotting/pvplot.py` | – |
+| P1.1 | `CellData.set_nodal_distribution_factors`: look up the key correctly and index with `_id`. | `data/celldata.py` | done |
+| P1.2 | `AkWrapper.to_dict` / `to_list`: copy `fields` instead of extending the caller's list. | `data/akwrapper.py` | done |
+| P1.3 | `IndexManager.generate`: advance the counter only by the ids generated beyond the queue. `recycle`: raise `ValueError` for ids not in use, negative ids and duplicates. | `indexmanager.py` | done |
+| P1.4 | `PointCloud.closest` / `furthest`: return `self.inds[id]`. `index_of_furthest`: infer the frame from the shape of the input like `index_of_closest`; fix its docstring. | `space/pointcloud.py` | done |
+| P1.5 | `pickle` and `deepcopy` of `PolyData`, `PointData` and cells through `__getstate__` / `__setstate__` (and `__reduce__` on `PolyData`, since `DeepDict.__reduce__` passes only the items). | `data/polydata.py`, `data/pointdata.py`, `data/celldata.py`, `data/polycell.py` | done |
+| P1.6 | `pvplot` works on a copy of the resolved config instead of popping `color` from the stored one (§2.5, third bullet). The rest of §2.5 is fixed by P6. | `plotting/pvplot.py` | done |
 
 **Tests:** the `xfail` tests of P0.2 for §2.7 and §2.8 pass and lose their marker; round-trip tests for `pickle` and `deepcopy` of a nested mesh with point data, cell data, frames and user fields.
 
 **Exit:** release 3.5.
 
-### P2. Class layout — release 3.6 (§3.15, §6 step 2) — not started
+### P2. Class layout — release 3.6 (§3.15, §6 step 2) — done, to be released
 
 | # | Work | Files | Status |
 |---|---|---|---|
-| P2.1 | One set of type variables, `PointDataT`, `CellDataT`, `PolyDataT`, invariant, defined once in `typing/`. Old names (`PointDataLike`, `PolyCellLike`, `PolyDataLike`, `MeshDataLike`, `CellDataLike`) re-exported as aliases. | `typing/data.py`, `typing/__init__.py`, `data/celldata.py`, `data/polycell.py` | – |
-| P2.2 | Merge `PolyCell` into `CellData`: every method of `PolyCell` moves to `CellData`, `CellData` becomes the class cell types subclass. Add `CellData1d`, `CellData2d`, `CellData3d` and make every cell type subclass the one of its dimension. `PolyCell` stays as a deprecated alias of `CellData`; `.db` returns the instance itself with a warning, so `cd.db.db` still reaches the cell data, and Awkward attributes still resolve through the `__getattr__` fall-through until P3.4 deprecates it; `data_class` is removed (the only user, fem, is ported in P2.6). | `data/celldata.py`, `data/polycell.py` (alias module), `cells/*.py` | – |
-| P2.3 | One metaclass `DataMeta` (deriving from `ABCMeta_Weak`) in place of `ABCMeta_AkWrapper` and `ABCMeta_PolyCell`. In this phase it still merges `_attr_map_` (with the subclass winning, fixing §2.2) and registers cell types by `label`, recording `base_label` from the inheritance. Registering a label twice raises. | `data/meta.py` (new), `typing/abcakwrapper.py`, `typing/abcpolycell.py` (aliases) | – |
-| P2.4 | Renames with deprecated aliases: `PolyData.pd`/`cd` → `pointdata`/`celldata`; constructor keywords `pd=`/`cd=` → `pointdata=`/`celldata=`, `coords=` → `x=`, `topo=` → `topology=`; `_point_class_` → `pointdata_class`; `_point_array_class_` → `PointData.pointcloud_class` (with `pointdata.pointcloud()`); `PolyCellGeometry1d/2d/3d` → `CellGeometry1d/2d/3d`; `PolyCellProtocol`, `GeometryProtocol` → `CellDataProtocol`, `CellGeometryProtocol`. `CellDataProtocol` drops `pointdata` and `container` stays the only back-reference. | `data/*.py`, `geometry/geometry.py`, `typing/*.py`, every internal call site | – |
-| P2.5 | Container registry for `PolyData` subclasses (`"PolyData"`, `"LineData"`, `"TriMesh"`), with `label` and `base_label`. Done with `__init_subclass__`, not a metaclass, so subclasses in other packages (fem's `FemMesh` uses its own `ABCMeta_FemMesh`) don't hit a metaclass conflict. | `data/registry.py` (new), `data/polydata.py`, `data/linedata.py`, `data/trimesh.py` | – |
-| P2.6 | Port fem's cell classes to subclass `mesh`'s cell types directly, with fem's data class as a common base (`class H8Solid(FemCellData, H8)`). | `solid.fem` (section 4) | – |
+| P2.1 | One set of type variables, `PointDataT`, `CellDataT`, `PolyDataT`, invariant, defined once in `typing/`. Old names (`PointDataLike`, `PolyCellLike`, `PolyDataLike`, `MeshDataLike`, `CellDataLike`) re-exported as aliases. | `typing/data.py`, `typing/__init__.py`, `data/celldata.py`, `data/polycell.py` | done |
+| P2.2 | Merge `PolyCell` into `CellData`: every method of `PolyCell` moves to `CellData`, `CellData` becomes the class cell types subclass. Add `CellData1d`, `CellData2d`, `CellData3d` and make every cell type subclass the one of its dimension. `PolyCell` stays as a deprecated alias of `CellData`; `.db` returns the instance itself with a warning, so `cd.db.db` still reaches the cell data, and Awkward attributes still resolve through the `__getattr__` fall-through until P3.4 deprecates it; `data_class` works in 3.x through a shim that warns (section 5, point 9). | `data/celldata.py`, `data/polycell.py` (alias module), `cells/*.py` | done |
+| P2.3 | One metaclass `DataMeta` (deriving from `ABCMeta_Weak`) in place of `ABCMeta_AkWrapper` and `ABCMeta_PolyCell`. In this phase it still merges `_attr_map_` (with the subclass winning, fixing §2.2) and registers cell types by `label`, recording `base_label` from the inheritance. Registering a label twice warns in 3.x and raises in 4.0 (section 5, point 7). | `data/meta.py` (new), `typing/abcakwrapper.py`, `typing/abcpolycell.py` (aliases) | done |
+| P2.4 | Renames with deprecated aliases: `PolyData.pd`/`cd` → `pointdata`/`celldata`; constructor keywords `pd=`/`cd=` → `pointdata=`/`celldata=`, `coords=` → `x=`, `topo=` → `topology=`; `_point_class_` → `pointdata_class`; `_point_array_class_` → `PointData.pointcloud_class` (with `pointdata.pointcloud()`); `PolyCellGeometry1d/2d/3d` → `CellGeometry1d/2d/3d`; `PolyCellProtocol`, `GeometryProtocol` → `CellDataProtocol`, `CellGeometryProtocol`. `CellDataProtocol` drops `pointdata` and `container` stays the only back-reference. | `data/*.py`, `geometry/geometry.py`, `typing/*.py`, every internal call site | done |
+| P2.5 | Container registry for `PolyData` subclasses (`"PolyData"`, `"LineData"`, `"TriMesh"`), with `label` and `base_label`. Done with `__init_subclass__`, not a metaclass, so subclasses in other packages (fem's `FemMesh` uses its own `ABCMeta_FemMesh`) don't hit a metaclass conflict. | `data/registry.py` (new), `data/polydata.py`, `data/linedata.py`, `data/trimesh.py` | done |
+| P2.6 | Port fem's cell classes to subclass `mesh`'s cell types directly, with fem's data class as a common base (`class H8Solid(FemCellData, H8)`). | `solid.fem` (section 4) | done |
 
 **Tests:** every cell type is an instance of `CellData` and of the right `CellDataNd`; the registries hold every shipped label with the right `base_label`; each alias warns once with `DeprecationWarning` and returns the same object as the new name; the mesh test suite and fem's test suite pass, with the aliases filtered as errors in `mesh`'s own tests (`filterwarnings = error::DeprecationWarning` for `sigmaepsilon.mesh`), so no internal code still uses an old name.
 
@@ -195,7 +195,7 @@ Can be developed in parallel with P3.
 
 | # | Work | Status |
 |---|---|---|
-| P8.1 | Remove every alias of P2 and P3.5, `_attr_map_` support, `AkWrapper`, the `__getattr__` fall-through and undeclared attribute assignment (both raise `AttributeError`), `pim` / `cim`, `cell_ids()`, `rotate`, `spin`, the 1.0 volume default, block creation on read, `PolyCell`, `data/akwrapper.py`, `data/polycell.py`, `typing/abcakwrapper.py`, `typing/abcpolycell.py`. | – |
+| P8.1 | Remove every alias of P2 and P3.5, `_attr_map_` support, `AkWrapper`, the `__getattr__` fall-through and undeclared attribute assignment (both raise `AttributeError`), `pim` / `cim`, `cell_ids()`, `rotate`, `spin`, the 1.0 volume default, block creation on read, the warning for duplicate labels (an error, section 5, point 7), `PolyCell`, `data_class`, `data/akwrapper.py`, `data/polycell.py`, `data/_twolayer.py`, `typing/abcakwrapper.py`, `typing/abcpolycell.py`. | – |
 | P8.2 | Migration guide in the docs: a table of old and new names (from §3.15), the config change, plotting backends, files. | – |
 | P8.3 | Rewrite `docs/source/notebooks/data_model.ipynb`, `data.ipynb`, `mesh_structure.ipynb`, `mesh_composition.ipynb`, `plotting.ipynb`, `io.ipynb` against 4.0. Every example that creates a parent block implicitly (`mesh["A"]["Part1"] = ...` without `mesh["A"]`) switches to the tuple key, starting with the `PolyData` docstring. | – |
 | P8.4 | Set the proposal's status to implemented and link the release. | – |
@@ -225,6 +225,7 @@ P0 ─ P1 ─ P2 ─┬─ P3 ─┬─ P5 ─┐
 | Repository | Needed for | Work |
 |---|---|---|
 | `sigmaepsilon.math` | P5.5 | `JaggedArray` with regular trailing axes, if it lacks them. |
+| `sigmaepsilon.core` | P3 | Remove the global filter that ignores `FutureWarning` (section 5, point 8). |
 | `sigmaepsilon.deepdict` | P1.5 | Optional: a `__reduce__` that subclasses can extend with instance state, instead of overriding it in `PolyData`. Not blocking. |
 | `sigmaepsilon.solid.fem` | P2, P3, P5, P6, P7 | Cells subclass `mesh`'s cell types (P2); fields in nested `Schema`s, `__schema_version__ = 1`, `K` and other caches with `persist=False`, own `activity` flag dropped or renamed (§2.2) (P3); remove its own id and walk code (P5); `BeamStyle` / `BeamConfig`, renderers and presets, `LineMesh._init_config_` removed (P6); entry points `sigmaepsilon.mesh.classes` and `sigmaepsilon.mesh.renderers`, its own sample files (P7). |
 | `sigmaepsilon.solid.material` | P6, P8 | Check `bernoulliframe.py`'s use of `LineSection` and `triplot_mpl_mesh` against the new plotting layer. Capped at `<4.0.0`; CI job against `mesh` `dev`; cap lifted to `<5.0.0` after it passes against the 4.0 candidate (section 1.4). |
@@ -242,6 +243,10 @@ These came up while mapping the proposal onto the code. None changes a decision 
 4. **Volume default in 3.x — decided.** A missing `t` or `A` still counts as 1.0 in 3.8 but warns with `FutureWarning`; from 4.0 on it raises `ValueError` (P5.4).
 5. **Read-only frame views — settled by the code.** `ArrayWrapper.__init__` in `sigmaepsilon.math` always copies the axes (`np.array(buf, dtype=float)`), and `orient` assigns a new array instead of writing in place. So `cd.frames` returns a frame over a copy, and nothing done to it can reach the block; no change to `math` is needed. The cost is one copy per access, about 7 MB for 10⁵ per-cell frames, so internal kernels read the frame storage directly (P4.4) and never go through `cd.frames`.
 6. **`activity` in fem — decided.** fem drops its own `activity` field and uses the `activity` declared by `mesh`: both mean the same, and fem's assembly already reads `mesh.cell_activity()`. A flag with another meaning gets its own name (like `dof_activity`).
+7. **Duplicate labels in 3.x — decided in P2.3.** `solid.fem` 1.x labels its own cells `H8`, `H27`, `TET4`, `TET10`, `W6` and `W18`, like the cell types of `mesh`. If a duplicate label raised in 3.6, installing it would break the import of every installed `solid.fem`, against the promise of section 1.4. So in 3.x a duplicate warns with `FutureWarning` and the first class keeps the label; from 4.0 on it raises. P2.6 gives fem's cells their own labels.
+8. **`FutureWarning` is hidden — open.** `sigmaepsilon.core` calls `warnings.simplefilter("ignore", FutureWarning)` on import, so the warnings that section 1.4 describes as "always shown" don't reach users outside of pytest. The filter has to go from `core`, and `mesh` has to require that version, before 3.7, where the first changes of behaviour that affect results are announced.
+9. **`data_class` in 3.x — decided in P2.2.** Released versions of `solid.fem` set `data_class` on their elements and allow every `mesh` below 4.0. Removing it in 3.6 would break them, so `DataMeta` puts `TwoLayerCellData` (`data/_twolayer.py`) into the bases of such a class and warns. P8.1 removes it.
+10. **Order of the releases of P2 — decided in P2.6.** The ported `solid.fem` needs `mesh` 3.6. Its branch `refactor/mesh-class-layout` is merged after `mesh` 3.6 is on PyPI, with the minimum in its `pyproject.toml` raised to `>=3.6.0` and `uv.lock` updated. The fem elements that share the name of a `mesh` cell type have the labels `H8_Solid`, `H27_Solid`, `TET4_Solid`, `TET10_Solid`, `W6_Solid` and `W18_Solid`.
 
 ---
 

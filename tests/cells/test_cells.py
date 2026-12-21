@@ -41,13 +41,13 @@ class TestPIP(unittest.TestCase):
         bins = xbins, ybins, zbins
         coords, topo = grid(bins=bins, eshape="H8")
         frame = CartesianFrame(dim=3)
-        pd = PointData(coords=coords, frame=frame)
-        cd = H8(topo=topo, frames=frame)
+        pd = PointData(x=coords, frame=frame)
+        cd = H8(topology=topo, frames=frame)
         mesh = PolyData(pd, cd)
-        self.assertTrue(mesh.cd.pip(coords[0, :], tol=1e-12))
-        self.assertTrue(mesh.cd.pip(coords[-1, :], tol=1e-12))
-        self.assertFalse(mesh.cd.pip(coords[0, :] - 1, tol=1e-12))
-        self.assertFalse(mesh.cd.pip(coords[-1, :] + 1, tol=1e-12))
+        self.assertTrue(mesh.celldata.pip(coords[0, :], tol=1e-12))
+        self.assertTrue(mesh.celldata.pip(coords[-1, :], tol=1e-12))
+        self.assertFalse(mesh.celldata.pip(coords[0, :] - 1, tol=1e-12))
+        self.assertFalse(mesh.celldata.pip(coords[-1, :] + 1, tol=1e-12))
 
 
 if __name__ == "__main__":

@@ -3,8 +3,8 @@ import numpy as np
 from numpy import ndarray
 from sympy import symbols, Symbol
 
-from ..geometry import PolyCellGeometry2d
-from ..data.polycell import PolyCell
+from ..geometry import CellGeometry2d
+from ..data.celldata import CellData2d
 from ..utils.numint import Gauss_Legendre_Tri_1
 from ..utils.cells.t3 import (
     shp_T3_multi,
@@ -16,7 +16,7 @@ from ..utils.utils import points_of_cells
 from ..utils.tri import area_tri_bulk
 
 
-class T3(PolyCell):
+class T3(CellData2d):
     """
     Class for 3-noded triangles.
 
@@ -26,8 +26,8 @@ class T3(PolyCell):
     >>> from sigmaepsilon.mesh.cells import T3 as CellData
     >>> frame = CartesianFrame(dim=3)
     >>> coords, topo, _ = triangulate(size=(800, 600), shape=(10, 10))
-    >>> pd = PointData(coords=coords, frame=frame)
-    >>> cd = CellData(topo=topo)
+    >>> pd = PointData(x=coords, frame=frame)
+    >>> cd = CellData(topology=topo)
     >>> trimesh = TriMesh(pd, cd)
     >>> np.isclose(trimesh.area(), 480000.0)
     True
@@ -36,7 +36,7 @@ class T3(PolyCell):
 
     label = "T3"
 
-    class Geometry(PolyCellGeometry2d):
+    class Geometry(CellGeometry2d):
         number_of_nodes = 3
         vtk_cell_id = 5
         shape_function_evaluator = shp_T3_multi

@@ -19,8 +19,8 @@ class TestLineCells(unittest.TestCase):
         frame = CartesianFrame(dim=3)
         frames = frames_of_lines(coords, topo)
 
-        pd = PointData(coords=coords)
-        cd = L2(topo=topo, frames=frames)
+        pd = PointData(x=coords)
+        cd = L2(topology=topo, frames=frames)
         mesh = PolyData(pd, cd, frame=frame)
 
         jac = cd.jacobian_matrix()

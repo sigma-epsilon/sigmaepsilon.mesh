@@ -341,8 +341,8 @@ class LineSection(Wrapper):
             raise NotImplementedError("Higher order elements are not yet supported!")
 
         frame = kwargs.get("frame", CartesianFrame(dim=3))
-        pd = PointData(coords=points, frame=frame)
-        cd = T3(topo=triangles, frames=frame)
+        pd = PointData(x=points, frame=frame)
+        cd = T3(topology=triangles, frames=frame)
         return TriMesh(pd, cd)
 
     def extrude(

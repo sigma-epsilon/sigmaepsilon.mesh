@@ -13,8 +13,8 @@ class TestTri(unittest.TestCase):
             try:
                 A = CartesianFrame(dim=3)
                 coords, topo, _ = triangulate(size=(Lx, Ly), shape=(nx, ny))
-                pd = PointData(coords=coords, frame=A)
-                cd = T3(topo=topo)
+                pd = PointData(x=coords, frame=A)
+                cd = T3(topology=topo)
                 mesh = TriMesh(pd, cd)
                 assert np.isclose(mesh.area(), Lx * Ly)
                 return True
@@ -31,8 +31,8 @@ class TestTri(unittest.TestCase):
                 A = CartesianFrame(dim=3)
                 coords, topo, _ = triangulate(size=(Lx, Ly), shape=(nx, ny))
                 coords, topo = T3_to_T6(coords, topo)
-                pd = PointData(coords=coords, frame=A)
-                cd = T6(topo=topo)
+                pd = PointData(x=coords, frame=A)
+                cd = T6(topology=topo)
                 mesh = TriMesh(pd, cd)
                 assert np.isclose(mesh.area(), Lx * Ly)
                 return True
@@ -93,8 +93,8 @@ class TestTriMeshT6(TestTriMeshT3):
         A = CartesianFrame(dim=3)
         coords, topo, _ = triangulate(size=(Lx, Ly), shape=(nx, ny))
         coords, topo = T3_to_T6(coords, topo)
-        pd = PointData(coords=coords, frame=A)
-        cd = T6(topo=topo)
+        pd = PointData(x=coords, frame=A)
+        cd = T6(topology=topo)
         self.mesh = TriMesh(pd, cd)
 
 

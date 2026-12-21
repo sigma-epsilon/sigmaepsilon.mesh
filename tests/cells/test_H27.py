@@ -51,8 +51,8 @@ class TestH27(unittest.TestCase):
         def test_H27_volume(Lx, Ly, Lz, nx, ny, nz):
             try:
                 coords, topo = grid(size=(Lx, Ly, Lz), shape=(nx, ny, nz), eshape="H27")
-                pd = PointData(coords=coords)
-                cd = H27(topo=topo)
+                pd = PointData(x=coords)
+                cd = H27(topology=topo)
                 mesh = PolyData(pd, cd)
                 assert np.isclose(mesh.volume(), Lx * Ly * Lz)
                 return True
@@ -85,8 +85,8 @@ class TestH27(unittest.TestCase):
         coords, topo = grid(bins=bins, eshape="H27")
         frame = CartesianFrame(dim=3)
 
-        pd = PointData(coords=coords)
-        cd = H27(topo=topo, frames=frame)
+        pd = PointData(x=coords)
+        cd = H27(topology=topo, frames=frame)
         mesh = PolyData(pd, cd, frame=frame)
 
         jac = cd.jacobian_matrix()

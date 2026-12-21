@@ -3,8 +3,8 @@ Section 2.5 of the data model proposal: block metadata and configuration live
 in ad hoc places.
 
 Most tests pin today's behaviour, which P6 (block configuration) changes. The
-test for ``pvplot`` removing the stored colour asserts the target behaviour of a
-bug and is a strict ``xfail`` until P1.6.
+test for ``pvplot`` removing the stored colour asserts the correct behaviour,
+the bug is fixed by P1.6.
 """
 
 import numpy as np
@@ -60,7 +60,7 @@ def test_linedata_defaults_live_in_instance_state():
     frame = CartesianFrame(dim=3)
     coords = np.zeros((11, 3))
     lines = LineData(
-        PointData(coords=coords, frame=frame), L2(topo=BEAM_TOPOLOGY, frames=frame)
+        PointData(x=coords, frame=frame), L2(topology=BEAM_TOPOLOGY, frames=frame)
     )
 
     assert dict(lines.config[KEY]) == {
@@ -71,12 +71,11 @@ def test_linedata_defaults_live_in_instance_state():
     }
 
 
-@pytest.mark.xfail(strict=True, reason="pvplot pops from the stored config, P1.6")
 def test_plotting_with_scalars_keeps_the_stored_colour(mixed_mesh: PolyData):
     pytest.importorskip("pyvista")
     block = mixed_mesh["Beams"]
     block.config[KEY]["color"] = "red"
-    scalars = np.arange(len(mixed_mesh.pd), dtype=float)
+    scalars = np.arange(len(mixed_mesh.pointdata), dtype=float)
 
     mixed_mesh.pvplot(
         notebook=False, scalars=scalars, return_plotter=True, off_screen=True

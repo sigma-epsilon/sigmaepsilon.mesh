@@ -4,14 +4,14 @@ import numpy as np
 from sympy import symbols
 
 from sigmaepsilon.core.testing import SigmaEpsilonTestCase
-from sigmaepsilon.mesh.data import PolyCell
+from sigmaepsilon.mesh.data import CellData1d
 from sigmaepsilon.mesh import PolyData, PointData, CartesianFrame, grid
 from sigmaepsilon.mesh.helpers import vtk_to_celltype
 
 
 class TestPolyCell1d(SigmaEpsilonTestCase):
     def _test_polycell_1d_single_evaluation(
-        self, CellData: PolyCell[PolyData, PointData]
+        self, CellData: CellData1d[PolyData, PointData]
     ):
         """
         Tests the cells for a single point of evaluation.
@@ -28,8 +28,8 @@ class TestPolyCell1d(SigmaEpsilonTestCase):
         coords, topo = grid(**gridparams)
         frame = CartesianFrame(dim=3)
 
-        pd = PointData(coords=coords, frame=frame)
-        cd: PolyCell[PolyData, PointData] = CellData(topo=topo, frames=frame)
+        pd = PointData(x=coords, frame=frame)
+        cd: CellData1d[PolyData, PointData] = CellData(topology=topo, frames=frame)
 
         _ = PolyData(pd, cd)
 
@@ -66,7 +66,7 @@ class TestPolyCell1d(SigmaEpsilonTestCase):
         shpmf = CellData.Geometry.shape_function_matrix(x_loc, N=nX)
         self.assertEqual(shpmf.shape, (1, nX, nNE * nX))
 
-    def _test_master_cell_1d(self, CellData: PolyCell[PolyData, PointData]):
+    def _test_master_cell_1d(self, CellData: CellData1d[PolyData, PointData]):
         nNE = CellData.Geometry.number_of_nodes
         nD = CellData.Geometry.number_of_spatial_dimensions
         self.assertEqual(nD, 1)
@@ -75,8 +75,8 @@ class TestPolyCell1d(SigmaEpsilonTestCase):
         coords = np.zeros((nNE, 3), dtype=float)
         coords[:, 0] = CellData.Geometry.master_coordinates()
         topo = np.array([list(range(nNE))], dtype=int)
-        pd = PointData(coords=coords, frame=frame)
-        cd: PolyCell[PolyData, PointData] = CellData(topo=topo, frames=frame)
+        pd = PointData(x=coords, frame=frame)
+        cd: CellData1d[PolyData, PointData] = CellData(topology=topo, frames=frame)
         _ = PolyData(pd, cd)
         self.assertTrue(np.isclose(cd.length(), 2.0))
         self.assertTrue(np.allclose(cd.jacobian(), np.ones((1, nNE))))

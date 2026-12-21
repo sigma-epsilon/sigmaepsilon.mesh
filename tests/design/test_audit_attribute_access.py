@@ -16,15 +16,15 @@ pytestmark = pytest.mark.audit("2.3")
 
 
 def test_cell_block_falls_through_to_awkward(mixed_mesh: PolyData):
-    cells = mixed_mesh["Solids"].cd
+    cells = mixed_mesh["Solids"].celldata
 
-    # PolyCell -> CellData -> awkward.Array
+    # CellData -> awkward.Array
     assert isinstance(cells.layout, ak.contents.Content)
     assert cells.ndim == 1
 
 
 def test_undeclared_attribute_is_not_stored_as_data(mixed_mesh: PolyData):
-    pd = mixed_mesh.pd
+    pd = mixed_mesh.pointdata
 
     pd.temperature = np.ones(len(pd))
 

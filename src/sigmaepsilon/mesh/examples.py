@@ -40,18 +40,18 @@ def compound_mesh() -> PolyData:
     _, tQ4 = H8_to_Q4(coords, topo[iTET4])
     tH8 = topo[iH8]
 
-    pd = PointData(coords=coords, frame=frame)
+    pd = PointData(x=coords, frame=frame)
     mesh = PolyData(pd)
 
-    cdL2 = L2(topo=tL2, frames=frames_of_lines(coords, tL2))
+    cdL2 = L2(topology=tL2, frames=frames_of_lines(coords, tL2))
     mesh["lines", "L2"] = LineData(cdL2)
 
-    cdQ4 = Q4(topo=tQ4, frames=frames_of_surfaces(coords, tQ4))
+    cdQ4 = Q4(topology=tQ4, frames=frames_of_surfaces(coords, tQ4))
     mesh["surfaces", "Q4"] = PolyData(cdQ4)
 
     cH8, tH8 = detach_mesh_bulk(coords, tH8)
-    pdH8 = PointData(coords=cH8, frame=frame)
-    cdH8 = H8(topo=tH8, frames=frame)
+    pdH8 = PointData(x=cH8, frame=frame)
+    cdH8 = H8(topology=tH8, frames=frame)
     mesh["bodies", "H8"] = PolyData(pdH8, cdH8)
 
     mesh.to_standard_form()
