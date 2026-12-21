@@ -18,7 +18,7 @@ class TestLineData(SigmaEpsilonTestCase):
         frames = frames_of_lines(coords, topology)
 
         pd = PointData(coords)
-        cd = L2(topo=topology, frames=frames)
+        cd = L2(topology=topology, frames=frames)
 
         self.mesh: LineData = LineData(pd, cd)
 

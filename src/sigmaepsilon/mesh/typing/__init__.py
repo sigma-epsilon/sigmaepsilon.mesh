@@ -1,8 +1,7 @@
-from .geometry import GeometryProtocol
+from .geometry import CellGeometryProtocol
 from .data import (
     PointDataProtocol,
     CellDataProtocol,
-    PolyCellProtocol,
     PolyDataProtocol,
     PolyDataT,
     PointDataT,
@@ -14,8 +13,7 @@ __all__ = [
     "PointDataProtocol",
     "PolyDataProtocol",
     "CellDataProtocol",
-    "GeometryProtocol",
-    "PolyCellProtocol",
+    "CellGeometryProtocol",
     "PolyDataT",
     "PointDataT",
     "CellDataT",
@@ -25,6 +23,8 @@ __all__ = [
     "PointDataLike",
     "CellDataLike",
     "PolyCellLike",
+    "PolyCellProtocol",
+    "GeometryProtocol",
 ]
 
 __getattr__ = deprecated_names(
@@ -35,5 +35,7 @@ __getattr__ = deprecated_names(
         "PointDataLike": ("sigmaepsilon.mesh.typing", "PointDataT"),
         "CellDataLike": ("sigmaepsilon.mesh.typing", "CellDataT"),
         "PolyCellLike": ("sigmaepsilon.mesh.typing", "CellDataT"),
+        "PolyCellProtocol": ("sigmaepsilon.mesh.typing", "CellDataProtocol"),
+        "GeometryProtocol": ("sigmaepsilon.mesh.typing", "CellGeometryProtocol"),
     },
 )

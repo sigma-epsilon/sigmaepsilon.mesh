@@ -15,7 +15,6 @@ from ..triang import triangulate
 from ..utils.tri import edges_tri
 from ..utils.topology import unique_topo_data, T6_to_T3
 
-
 __all__ = ["TriMesh"]
 
 
@@ -41,8 +40,8 @@ class TriMesh(PolyData):
     >>> import numpy as np
     >>> frame = CartesianFrame(dim=3)
     >>> coords, topo, _ = triangulate(size=(800, 600), shape=(10, 10))
-    >>> pd = PointData(coords=coords, frame=frame)
-    >>> cd = T3(topo=topo)
+    >>> pd = PointData(x=coords, frame=frame)
+    >>> cd = T3(topology=topo)
     >>> trimesh = TriMesh(pd, cd)
     >>> np.isclose(trimesh.area(), 480000.0)
     True
@@ -112,11 +111,11 @@ class TriMesh(PolyData):
         if not self.is_planar():
             raise RuntimeError("Only planar surfaces can be extruded!")
 
-        frame = ReferenceFrame(self.cd.frames[0])
+        frame = ReferenceFrame(self.celldata.frames[0])
         x = self.coords(target=frame)[:, :2]
         x, topo = extrude_T3_TET4(x, self.topology().to_numpy()[:, :3], h, N)
-        pd = PointData(coords=x, frame=frame)
-        cd = TET4(topo=topo, frames=frame)
+        pd = PointData(x=x, frame=frame)
+        cd = TET4(topology=topo, frames=frame)
         return PolyData(pd, cd)
 
     def edges(self, return_cells: bool = False) -> Tuple[ndarray, Optional[ndarray]]:

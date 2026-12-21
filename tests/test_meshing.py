@@ -20,8 +20,8 @@ class TestMeshing(unittest.TestCase):
         d, h, a, b = 100.0, 0.8, 1.5, 0.5
         coords, topo = voxelize_cylinder(radius=[b / 2, a / 2], height=h, size=h / 20)
         A = StandardFrame(dim=3)
-        pd = PointData(coords=coords, frame=A)
-        cd = H8(topo=topo, frames=A)
+        pd = PointData(x=coords, frame=A)
+        cd = H8(topology=topo, frames=A)
         PolyData(pd, cd)
 
     def test_extrude_T3_TET4(self):
@@ -40,14 +40,14 @@ class TestMeshing(unittest.TestCase):
         vol_exact = np.pi * (max_radius**2 - min_radius**2) * h
 
         A = StandardFrame(dim=3)
-        pd = PointData(coords=coords, frame=A)
-        cd = TET4(topo=topo, frames=A)
+        pd = PointData(x=coords, frame=A)
+        cd = TET4(topology=topo, frames=A)
         tetmesh = PolyData(pd, cd)
         self.assertTrue(np.isclose(vol_exact, tetmesh.volume(), atol=vol_exact / 1000))
 
         coords, topo, _ = triangulate(size=(800, 600), shape=(10, 10))
-        pd = PointData(coords=coords, frame=A)
-        cd = T3(topo=topo)
+        pd = PointData(x=coords, frame=A)
+        cd = T3(topology=topo)
         trimesh = TriMesh(pd, cd)
         trimesh.area()
         tetmesh = trimesh.extrude(h=300, N=5)
@@ -70,16 +70,16 @@ class TestMeshing(unittest.TestCase):
         vol_exact = np.pi * (max_radius**2 - min_radius**2) * h
 
         A = StandardFrame(dim=3)
-        pd = PointData(coords=coords, frame=A)
-        cd = W6(topo=topo, frames=A)
+        pd = PointData(x=coords, frame=A)
+        cd = W6(topology=topo, frames=A)
         mesh = PolyData(pd, cd)
         self.assertTrue(np.isclose(vol_exact, mesh.volume(), atol=vol_exact / 1000))
 
     def test_tet(self):
         A = StandardFrame(dim=3)
         coords, topo, _ = triangulate(size=(800, 600), shape=(10, 10))
-        pd = PointData(coords=coords, frame=A)
-        cd = T3(topo=topo)
+        pd = PointData(x=coords, frame=A)
+        cd = T3(topology=topo)
         trimesh = TriMesh(pd, cd)
         tetmesh = trimesh.extrude(h=300, N=5)
         self.assertTrue(np.isclose(144000000.0, tetmesh.volume()))

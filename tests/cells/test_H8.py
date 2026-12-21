@@ -18,8 +18,8 @@ class TestHex(unittest.TestCase):
         def test_H8_volume(Lx, Ly, Lz, nx, ny, nz):
             try:
                 coords, topo = grid(size=(Lx, Ly, Lz), shape=(nx, ny, nz), eshape="H8")
-                pd = PointData(coords=coords)
-                cd = H8(topo=topo)
+                pd = PointData(x=coords)
+                cd = H8(topology=topo)
                 mesh = PolyData(pd, cd)
                 assert np.isclose(mesh.volume(), Lx * Ly * Lz)
                 return True
@@ -52,8 +52,8 @@ class TestHex(unittest.TestCase):
         coords, topo = grid(bins=bins, eshape="H8")
         frame = CartesianFrame(dim=3)
 
-        pd = PointData(coords=coords)
-        cd = H8(topo=topo, frames=frame)
+        pd = PointData(x=coords)
+        cd = H8(topology=topo, frames=frame)
         mesh = PolyData(pd, cd, frame=frame)
 
         jac = cd.jacobian_matrix()
@@ -73,8 +73,8 @@ class TestHex(unittest.TestCase):
         bins = xbins, ybins, zbins
         coords, topo = grid(bins=bins, eshape="H8")
         frame = CartesianFrame(dim=3)
-        pd = PointData(coords=coords)
-        cd = H8(topo=topo, frames=frame)
+        pd = PointData(x=coords)
+        cd = H8(topology=topo, frames=frame)
         _ = PolyData(pd, cd, frame=frame)
 
         cd.to_tetrahedra(flatten=False)

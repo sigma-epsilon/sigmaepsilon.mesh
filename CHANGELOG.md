@@ -7,18 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.6.0]
+
 ### Added
 
 - Cell types and container classes are registered by their `label` (`sigmaepsilon.mesh.data.registry`). Their `base_label` is the label of the nearest base class that has one. `L2`, `L3`, `PolyData`, `LineData` and `TriMesh` have a label now.
 - The type variables `PointDataT`, `CellDataT` and `PolyDataT` in `sigmaepsilon.mesh.typing`.
+- The classes `CellData1d`, `CellData2d` and `CellData3d` in `sigmaepsilon.mesh.data`, the bases of the cell types by dimension. A cell type whose geometry has a different dimension raises a `TypeError`.
+- `PointData.pointcloud()` and the class attributes `PolyData.pointdata_class` and `PointData.pointcloud_class`.
 - A page about migrating to 4.0 in the documentation.
 
 ### Changed
 
+- `PolyCell` is merged into `CellData`: a cell type is a subclass of `CellData` and holds its data itself. The code that used `cd.db` still works, with a `DeprecationWarning`.
+- `CellDataProtocol` describes the cell types too. It takes over the members of `PolyCellProtocol`.
 - A cell type or container class with the label of another class issues a `FutureWarning` and is not registered. This is an error from 4.0 on.
 
 ### Deprecated
 
+These names work until 4.0, see the page about migrating to 4.0 in the documentation.
+
+- The classes `PolyCell` (use `CellData`) and `PolyCellGeometry`, `PolyCellGeometry1d`, `PolyCellGeometry2d`, `PolyCellGeometry3d` (`CellGeometry`, `CellGeometry1d`, `CellGeometry2d`, `CellGeometry3d`), and the protocols `PolyCellProtocol` (`CellDataProtocol`) and `GeometryProtocol` (`CellGeometryProtocol`).
+- The attribute `db` of the cells, which returns the cells themselves, and the class attribute `data_class` of cell types.
+- The keywords `pd` and `cd` of `PolyData` (use `pointdata` and `celldata`), `coords` of `PointData` (`x`), and `topo` and `pd` of the cell types (`topology`, `pointdata`).
+- The properties `pd` and `cd` of `PolyData` (use `pointdata` and `celldata`) and `pd` of the cells (`pointdata`).
+- The class attributes `PolyData._point_class_` (use `PolyData.pointdata_class`) and `PolyData._point_array_class_` (`PointData.pointcloud_class`).
 - The type variables `PointDataLike` (use `PointDataT`), `CellDataLike` and `PolyCellLike` (`CellDataT`), `PolyDataLike` and `MeshDataLike` (`PolyDataT`).
 - The metaclasses `ABCMeta_AkWrapper` and `ABCMeta_PolyCell` (use `sigmaepsilon.mesh.data.meta.DataMeta`), and the classes `ABC_AkWrapper` and `ABC_PolyCell`.
 

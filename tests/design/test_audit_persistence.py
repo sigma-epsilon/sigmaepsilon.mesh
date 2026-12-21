@@ -19,10 +19,10 @@ pytestmark = pytest.mark.audit("2.7")
 def test_pickle_keeps_point_and_cell_data(mixed_mesh: PolyData):
     loaded = pickle.loads(pickle.dumps(mixed_mesh))
 
-    assert loaded.pd is not None
-    assert np.allclose(loaded.pd.x, mixed_mesh.pd.x)
-    assert loaded["Solids"].cd is not None
-    assert np.all(loaded["Solids"].cd.nodes == mixed_mesh["Solids"].cd.nodes)
+    assert loaded.pointdata is not None
+    assert np.allclose(loaded.pointdata.x, mixed_mesh.pointdata.x)
+    assert loaded["Solids"].celldata is not None
+    assert np.all(loaded["Solids"].celldata.nodes == mixed_mesh["Solids"].celldata.nodes)
 
 
 def test_parquet_export_has_no_reader(mixed_mesh: PolyData, tmp_path):

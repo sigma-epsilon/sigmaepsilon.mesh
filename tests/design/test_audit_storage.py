@@ -19,7 +19,7 @@ def test_shared_frame_is_stored_expanded_per_cell():
     frame = CartesianFrame(dim=3)
     topology = np.stack([np.arange(30), np.arange(1, 31)], axis=1)
 
-    cells = L2(topo=topology, frames=frame)
+    cells = L2(topology=topology, frames=frame)
 
     assert cells.frames.shape == (30, 3, 3)
     assert cells.frames.nbytes == 2160
@@ -28,7 +28,7 @@ def test_shared_frame_is_stored_expanded_per_cell():
 def test_blocks_with_different_fields_export_as_optional_types(
     mixed_mesh: PolyData,
 ):
-    mixed_mesh["Solids"].cd.db["mark"] = np.ones(2)
+    mixed_mesh["Solids"].celldata["mark"] = np.ones(2)
 
     _, cells = mixed_mesh.to_ak()
 

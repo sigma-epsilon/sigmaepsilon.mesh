@@ -18,8 +18,8 @@ class TestQ9(SigmaEpsilonTestCase):
         coords, topo = grid(bins=bins, eshape="Q9")
         frame = CartesianFrame(dim=3)
 
-        pd = PointData(coords=coords)
-        cd = Q9(topo=topo, frames=frame)
+        pd = PointData(x=coords)
+        cd = Q9(topology=topo, frames=frame)
         _ = PolyData(pd, cd)
 
         self.assertTrue(np.isclose(cd.area(), Lx * Ly))
@@ -35,7 +35,7 @@ class TestQ9(SigmaEpsilonTestCase):
         _, topo = grid(bins=bins, eshape="Q9")
         frame = CartesianFrame(dim=3)
 
-        cd = Q9(topo=topo, frames=frame)
+        cd = Q9(topology=topo, frames=frame)
         triangles = cd.to_triangles()
         self.assertEqual(triangles.shape[1], 3)
 

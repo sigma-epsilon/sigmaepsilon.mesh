@@ -5,12 +5,19 @@ Every deprecation goes through this module, so that all messages name the
 replacement, the version that removes the old form and the migration guide.
 """
 
+import sys
 import warnings
 from importlib import import_module
 from types import NoneType
 from typing import Any, Callable
 
-__all__ = ["MIGRATION_GUIDE", "warn_deprecated", "deprecated_names"]
+__all__ = [
+    "MIGRATION_GUIDE",
+    "warn_deprecated",
+    "deprecated_names",
+    "renamed_keyword",
+    "DeprecatedClassAttribute",
+]
 
 MIGRATION_GUIDE = "https://sigmaepsilonmesh.readthedocs.io/en/latest/migration.html"
 REMOVED_IN = "4.0"
@@ -64,3 +71,71 @@ def deprecated_names(
         return getattr(import_module(new_module), new_name)
 
     return __getattr__
+
+
+def renamed_keyword(
+    instance: Any, old: str, old_value: Any, new: str, new_value: Any
+) -> Any:
+    """
+    Returns the value of a renamed keyword of a constructor, and warns if it was given
+    with its old name. To be called from `__init__`.
+
+    Parameters
+    ----------
+    instance: Any
+        The object being created. The warning points at the line that creates it, also
+        if a subclass has its own `__init__`.
+    old, new: str
+        The old and the new name of the keyword.
+    old_value, new_value: Any
+        The values given with the names, `None` if there isn't any.
+
+    Raises
+    ------
+    TypeError
+        If the value is given with both names.
+    """
+    if old_value is None:
+        return new_value
+
+    if new_value is not None:
+        raise TypeError(f"Use '{new}' only, '{old}' is its deprecated name.")
+
+    stacklevel = 2
+    frame = sys._getframe(1)
+    while (
+        frame.f_back is not None
+        and frame.f_code.co_name == "__init__"
+        and frame.f_locals.get("self") is instance
+    ):
+        frame = frame.f_back
+        stacklevel += 1
+
+    name = type(instance).__name__
+    warn_deprecated(f"{name}({old}=...)", f"{name}({new}=...)", stacklevel=stacklevel)
+    return old_value
+
+
+class DeprecatedClassAttribute:
+    """
+    A renamed attribute of a class. Reading it warns and returns the value of the new
+    one.
+
+    Parameters
+    ----------
+    new: str
+        The path of the new attribute, relative to the class.
+    """
+
+    def __init__(self, new: str):
+        self.new = new
+
+    def __set_name__(self, owner: type, name: str) -> NoneType:
+        self.name = name
+
+    def __get__(self, instance: Any, owner: type) -> Any:
+        warn_deprecated(f"{owner.__name__}.{self.name}", f"{owner.__name__}.{self.new}")
+        value = owner
+        for name in self.new.split("."):
+            value = getattr(value, name)
+        return value

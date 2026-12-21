@@ -41,4 +41,4 @@ def test_volume_counts_beams_with_unit_cross_section(mixed_mesh: PolyData):
 def test_cell_ids_of_a_subtree_come_from_a_method(mixed_mesh: PolyData):
     assert not hasattr(mixed_mesh, "id")
     assert np.all(mixed_mesh.cell_ids() == np.arange(9))
-    assert np.all(mixed_mesh["Beams"].cd.id == np.arange(2, 9))
+    assert np.all(mixed_mesh["Beams"].celldata.id == np.arange(2, 9))

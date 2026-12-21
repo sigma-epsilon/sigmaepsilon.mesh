@@ -33,18 +33,22 @@ from sigmaepsilon.math import atleast1d, minmax
 
 from ..typing import (
     PolyDataProtocol as PDP,
-    PolyCellProtocol,
+    CellDataProtocol,
     PolyDataT,
     PointDataT,
     CellDataT,
 )
 
+from .._deprecation import (
+    DeprecatedClassAttribute,
+    renamed_keyword,
+    warn_deprecated,
+)
 from .akwrapper import AkWrapper
 from ._state import deepcopy_from_state
 from .pointdata import PointData
 from .registry import containers
-from .polycell import PolyCell
-from .polycell import PolyCell
+from .celldata import CellData
 from ..space import CartesianFrame, PointCloud
 from ..indexmanager import IndexManager
 from ..topoarray import TopologyArray
@@ -96,10 +100,13 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
     Parameters
     ----------
-    pd: Union[PointData, CellData], Optional
-        A PolyData or a CellData instance. Dafault is None.
-    cd: CellData, Optional
-        A CellData instance, if the first argument is provided. Dafault is None.
+    pointdata: Union[PointData, CellData], Optional
+        A PointData or a CellData instance. Default is None.
+    celldata: Union[CellData, PointData], Optional
+        A CellData instance, or a PointData instance if the first argument is a
+        CellData. Default is None.
+    pd, cd: Optional
+        Deprecated, use `pointdata` and `celldata`.
 
     Examples
     --------
@@ -113,10 +120,10 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
     >>> shape = nx, ny, nz = 10, 10, 10
     >>> coords, topo = grid(size=size, shape=shape, eshape='H27')
     >>> frame = StandardFrame(dim=3)
-    >>> mesh = PolyData(pd=PointData(coords=coords, frame=frame))
-    >>> mesh['A']['Part1'] = PolyData(cd=H27(topo=topo[:10], frames=frame))
-    >>> mesh['A']['Part2'] = PolyData(cd=H27(topo=topo[10:-10], frames=frame))
-    >>> mesh['A']['Part3'] = PolyData(cd=H27(topo=topo[-10:], frames=frame))
+    >>> mesh = PolyData(pointdata=PointData(x=coords, frame=frame))
+    >>> mesh['A']['Part1'] = PolyData(celldata=H27(topology=topo[:10], frames=frame))
+    >>> mesh['A']['Part2'] = PolyData(celldata=H27(topology=topo[10:-10], frames=frame))
+    >>> mesh['A']['Part3'] = PolyData(celldata=H27(topology=topo[-10:], frames=frame))
     >>> mesh.plot()  # doctest: +SKIP
 
     Load a mesh from a PyVista object:
@@ -143,23 +150,43 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
     label: ClassVar[str | None] = "PolyData"
     base_label: ClassVar[str | None] = None
 
-    _point_array_class_ = PointCloud
-    _point_class_ = PointData
+    pointdata_class: ClassVar[type[PointData]] = PointData
+    # set by subclasses that use the deprecated `_point_array_class_`
+    _pointcloud_class_: ClassVar[type[PointCloud] | None] = None
+
+    _point_class_ = DeprecatedClassAttribute("pointdata_class")
+    _point_array_class_ = DeprecatedClassAttribute("pointdata_class.pointcloud_class")
     _frame_class_ = CartesianFrame
     _pv_config_key_ = ("pv", "default")
     _k3d_config_key_ = ("k3d", "default")
 
     def __init_subclass__(cls, **kwargs) -> NoneType:
         super().__init_subclass__(**kwargs)
+        for old, new in (
+            ("_point_class_", "pointdata_class"),
+            ("_point_array_class_", "_pointcloud_class_"),
+        ):
+            if old in cls.__dict__:
+                warn_deprecated(
+                    f"{cls.__name__}.{old}",
+                    PolyData.__dict__[old].new,
+                )
+                setattr(cls, new, cls.__dict__[old])
+                delattr(cls, old)
         containers.register(cls)
 
     def __init__(
         self,
-        pd: Optional[Union[PointData, PolyCell, NoneType]] = None,
-        cd: Optional[Union[PolyCell, NoneType]] = None,
+        pointdata: Optional[Union[PointData, CellData, NoneType]] = None,
+        celldata: Optional[Union[CellData, PointData, NoneType]] = None,
         *args,
+        pd: Optional[Union[PointData, CellData, NoneType]] = None,
+        cd: Optional[Union[CellData, PointData, NoneType]] = None,
         **kwargs,
     ):
+        pointdata = renamed_keyword(self, "pd", pd, "pointdata", pointdata)
+        celldata = renamed_keyword(self, "cd", cd, "celldata", celldata)
+
         self._reset_point_data()
         self._reset_cell_data()
         self._parent = None
@@ -173,33 +200,20 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._point_index_manager = IndexManager()
         self._cell_index_manager = IndexManager()
 
-        if isinstance(pd, PointData):
-            self.pointdata = pd
-            if isinstance(cd, PolyCell):
-                self.celldata = cd
-        elif isinstance(pd, PolyCell):
-            self.celldata = pd
-            if isinstance(cd, PointData):
-                self.pointdata = cd
-        elif isinstance(cd, PolyCell):
-            self.celldata = cd
+        for data in (pointdata, celldata):
+            if isinstance(data, PointData):
+                self.pointdata = data
+            elif isinstance(data, CellData):
+                self.celldata = data
 
         if self.pointdata is not None:
             N = len(self.pointdata)
-            GIDs = self.root.pim.generate_np(N)
-            self.pd.id = GIDs
-            self.pd.container = self
+            self.pointdata.id = self.root.pim.generate_np(N)
 
         if self.celldata is not None:
-            N = len(self.celldata.db)
-            GIDs = self.root.cim.generate_np(N)
-            self.cd.db.id = GIDs
-            try:
-                pd = self.source().pd
-            except Exception:
-                pd = self.pd
-            self.cd.pd = pd
-            self.cd.container = self
+            N = len(self.celldata)
+            self.celldata.id = self.root.cim.generate_np(N)
+            self.celldata.pointdata = self.pointdata
 
         super().__init__(*args, **kwargs)
 
@@ -216,7 +230,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
         ids = None
         if self.is_root():
-            cds = (b.celldata.db for b in self.cellblocks(inclusive=True))
+            cds = (b.celldata for b in self.cellblocks(inclusive=True))
             pds = (b.pointdata for b in self.pointblocks(inclusive=True))
             ids = {
                 "cells": [cd.id if cd.has_id else None for cd in cds],
@@ -266,7 +280,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         else:
             for b, id in zip(self.cellblocks(inclusive=True), ids["cells"]):
                 if id is not None:
-                    b.celldata.db.id = id
+                    b.celldata.id = id
             for b, id in zip(self.pointblocks(inclusive=True), ids["points"]):
                 if id is not None:
                     b.pointdata.id = id
@@ -359,8 +373,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
     @property
     def pd(self) -> PointDataT:
         """
-        Returns the attached pointdata.
+        Deprecated, use :attr:`pointdata`.
         """
+        warn_deprecated("PolyData.pd", "PolyData.pointdata")
         return self.pointdata
 
     @property
@@ -371,21 +386,22 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         return self._celldata
 
     @celldata.setter
-    def celldata(self, cd: PolyCell | NoneType) -> NoneType:
+    def celldata(self, cd: CellData | NoneType) -> NoneType:
         """
         Returns the attached celldata.
         """
-        if cd is not None and not isinstance(cd, PolyCell):
-            raise TypeError("Value must be a PolyCell instance.")
+        if cd is not None and not isinstance(cd, CellData):
+            raise TypeError("Value must be a CellData instance.")
         self._celldata = cd
-        if isinstance(cd, PolyCell):
+        if isinstance(cd, CellData):
             self._celldata.container = self
 
     @property
     def cd(self) -> CellDataT:
         """
-        Returns the attached celldata.
+        Deprecated, use :attr:`celldata`.
         """
+        warn_deprecated("PolyData.cd", "PolyData.celldata")
         return self.celldata
 
     def lock(self: PolyDataT, create_mappers: bool = False) -> PolyDataT:
@@ -467,8 +483,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         for bid, b in enumerate(self.cellblocks(inclusive=True)):
             b.id = bid
             bid2b[bid] = b
-            cids.append(b.cd.id)
-            bids.append(np.full(len(b.cd), bid))
+            cids.append(b.celldata.id)
+            bids.append(np.full(len(b.celldata), bid))
         cids = np.concatenate(cids)
         bids = np.concatenate(bids)
         cid2bid = {cid: bid for cid, bid in zip(cids, bids)}
@@ -552,7 +568,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         -------
         >>> from sigmaepsilon.mesh.downloads import download_stand
         >>> mesh = download_stand(read=True)
-        >>> _ = mesh.to_dataframe(point_fields=mesh.pd.fields)
+        >>> _ = mesh.to_dataframe(point_fields=mesh.pointdata.fields)
         """
         ak_pd, ak_cd = self.to_ak(
             *args, point_fields=point_fields, cell_fields=cell_fields
@@ -588,7 +604,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         -------
         >>> from sigmaepsilon.mesh.downloads import download_stand
         >>> mesh = download_stand(read=True)
-        >>> _ = mesh.to_parquet('pd.parquet', 'cd.parquet', point_fields=mesh.pd.fields)
+        >>> _ = mesh.to_parquet('pd.parquet', 'cd.parquet', point_fields=mesh.pointdata.fields)
         """
         ak_pd, ak_cd = self.to_ak(
             *args, point_fields=point_fields, cell_fields=cell_fields
@@ -620,7 +636,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         -------
         >>> from sigmaepsilon.mesh.downloads import download_stand
         >>> mesh = download_stand(read=True)
-        >>> _ = mesh.to_ak(point_fields=mesh.pd.fields)
+        >>> _ = mesh.to_ak(point_fields=mesh.pointdata.fields)
         """
         lp, lc = self.to_lists(
             *args, point_fields=point_fields, cell_fields=cell_fields
@@ -652,14 +668,14 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         -------
         >>> from sigmaepsilon.mesh.downloads import download_stand
         >>> mesh = download_stand(read=True)
-        >>> _ = mesh.to_lists(point_fields=mesh.pd.fields)
+        >>> _ = mesh.to_lists(point_fields=mesh.pointdata.fields)
         """
         # handle points
         blocks = self.pointblocks(inclusive=True, deep=True)
         if point_fields is not None:
 
             def foo(b):
-                pdb = b.pd.db
+                pdb = b.pointdata
                 db = {}
                 for f in point_fields:
                     if f in pdb.fields:
@@ -667,12 +683,12 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
                     else:
                         raise KeyError(f"Point field {f} not found.")
                 w = AkWrapper(fields=db)
-                return w.db.to_list()
+                return w.to_list()
 
         else:
 
             def foo(b):
-                return b.pd.db.to_list()
+                return b.pointdata.to_list()
 
         lp = list(map(foo, blocks))
         lp = functools.reduce(lambda a, b: a + b, lp)
@@ -681,20 +697,20 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         if cell_fields is not None:
 
             def foo(b):
-                cdb = b.cd.db
+                cdb = b.celldata
                 db = {}
                 for f in cell_fields:
                     if f in cdb.fields:
                         db[f] = cdb[f]
                     else:
                         raise KeyError(f"Cell field {f} not found.")
-                cd = AkWrapper(fields=db)
-                return cd.db.to_list()
+                w = AkWrapper(fields=db)
+                return w.to_list()
 
         else:
 
             def foo(b):
-                return b.cd.db.to_list()
+                return b.celldata.to_list()
 
         lc = list(map(foo, blocks))
         lc = functools.reduce(lambda a, b: a + b, lc)
@@ -839,7 +855,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         :func:`blocks`
         :class:`~sigmaepsilon.mesh.data.pointdata.PointData`
         """
-        return filter(lambda i: i.pd is not None, self.blocks(*args, **kwargs))
+        return filter(lambda i: i.pointdata is not None, self.blocks(*args, **kwargs))
 
     def cellblocks(
         self, *args, **kwargs
@@ -858,7 +874,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         :func:`blocks`
         :class:`~sigmaepsilon.mesh.data.celldata.CellData`
         """
-        return filter(lambda i: i.cd is not None, self.blocks(*args, **kwargs))
+        return filter(lambda i: i.celldata is not None, self.blocks(*args, **kwargs))
 
     @property
     def point_fields(self) -> Iterable[str]:
@@ -893,9 +909,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         """Returns the frame of the underlying pointcloud."""
         result = None
 
-        if self.pd is not None:
-            if self.pd.has_x:
-                result = self.pd.frame
+        if self.pointdata is not None:
+            if self.pointdata.has_x:
+                result = self.pointdata.frame
 
         if result is None:
             if self.parent is not None:
@@ -948,12 +964,12 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             Returnes the object instance for continuitation.
         """
         if not deep:
-            if self.cd is not None:
+            if self.celldata is not None:
                 if imap is not None:
-                    self.cd.rewire(imap=imap, invert=invert)
+                    self.celldata.rewire(imap=imap, invert=invert)
                 else:
                     imap = self.source().pointdata.id
-                    self.cd.rewire(imap=imap, invert=False)
+                    self.celldata.rewire(imap=imap, invert=False)
         else:
             if imap is not None:
                 [
@@ -1007,7 +1023,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             dpf.update(default_point_fields)
 
         pim = IndexManager()
-        pointtype = self.__class__._point_class_
+        pointtype = self.pointdata_class
         pointblocks = list(self.pointblocks(inclusive=True, deep=True))
         m = map(lambda pb: pb.pointdata.fields, pointblocks)
         fields = set(np.concatenate(list(m)))
@@ -1017,12 +1033,12 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         for pb in pointblocks:
             id = pim.generate_np(len(pb.pointdata))
             pb.pointdata.id = id
-            pb.pd.x = PointCloud(pb.pd.x, frame=pb.frame).show(frame)
+            pb.pointdata.x = PointCloud(pb.pointdata.x, frame=pb.frame).show(frame)
             for f in fields:
-                if f in pb.pd.fields:
+                if f in pb.pointdata.fields:
                     data[f].append(pb.pointdata[f].to_numpy())
                 else:
-                    data[f].append(np.full(len(pb.pd), dpf[f]))
+                    data[f].append(np.full(len(pb.pointdata), dpf[f]))
 
         X = np.concatenate(data.pop(PointData._dbkey_x_), axis=0)
 
@@ -1031,7 +1047,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             point_fields[f] = np.concatenate(data[f], axis=0)
 
         self.pointdata = pointtype(
-            coords=X, frame=frame, fields=point_fields, container=self
+            x=X, frame=frame, fields=point_fields, container=self
         )
 
         # merge cells and cell related data
@@ -1045,13 +1061,13 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         m = map(lambda pb: pb.celldata.fields, cellblocks)
         fields = set(np.concatenate(list(m)))
         for cb in cellblocks:
-            id = cb.source().pd.id
+            id = cb.source().pointdata.id
             cb.rewire(deep=False, imap=id)
-            cb.cd.id = atleast1d(cim.generate_np(len(cb.celldata)))
+            cb.celldata.id = atleast1d(cim.generate_np(len(cb.celldata)))
             for f in fields:
                 if f not in cb.celldata.fields:
-                    cb.celldata[f] = np.full(len(cb.cd), dcf[f])
-            cb.cd.pointdata = None
+                    cb.celldata[f] = np.full(len(cb.celldata), dcf[f])
+            cb.celldata.pointdata = None
 
         # the ids were generated by these
         self._point_index_manager = pim
@@ -1090,16 +1106,15 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             imap = inds_to_invmap_as_dict(inds)
             inds = remap_topo_1d(inds_, imap)
             coords, inds = x[inds, :], inds_
+            pointcloud_class = type(x)
         else:
-            __cls__ = self.__class__._point_array_class_
+            pointcloud_class = self._pointcloud_class_
             coords, inds = [], []
             for pb in self.pointblocks(inclusive=True):
-                x = pb.pd.x
-                fr = pb.frame
-                i = pb.pd.id
-                v = PointCloud(x, frame=fr)
-                coords.append(v.show(global_frame))
-                inds.append(i)
+                if pointcloud_class is None:
+                    pointcloud_class = pb.pointdata.pointcloud_class
+                coords.append(pb.pointdata.pointcloud().show(global_frame))
+                inds.append(pb.pointdata.id)
 
             if len(coords) == 0:  # pragma: no cover
                 raise Exception("There are no points belonging to this block")
@@ -1107,8 +1122,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             coords = np.vstack(list(coords))
             inds = np.concatenate(inds).astype(int)
 
-        __cls__ = self.__class__._point_array_class_
-        points = __cls__(coords, frame=global_frame, inds=inds)
+        points = pointcloud_class(coords, frame=global_frame, inds=inds)
 
         if return_inds:
             return points, inds
@@ -1162,7 +1176,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         cells.
         """
         blocks = self.cellblocks(inclusive=True)
-        m = map(lambda b: b.cd.Geometry.number_of_spatial_dimensions, blocks)
+        m = map(lambda b: b.celldata.Geometry.number_of_spatial_dimensions, blocks)
         return np.all(np.array(list(m)) == 2)
 
     def surface_normals(self, *args, **kwargs) -> ndarray:
@@ -1176,7 +1190,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         It only works in cases where the call to `surface` returns a mesh
         with a `normals` method, like a `Trimesh` instance.
         """
-        return self.surface(*args, **kwargs).cd.normals()
+        return self.surface(*args, **kwargs).celldata.normals()
 
     def surface_centers(self, *args, **kwargs) -> ndarray:
         """
@@ -1196,14 +1210,12 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         blocks: Iterable[PolyData] = list(self.cellblocks(inclusive=True))
         if not len(blocks) == 1:
             return False
-        cell_data: PolyCellProtocol = blocks[0].cd
+        cell_data: CellDataProtocol = blocks[0].celldata
         if not cell_data.Geometry.number_of_spatial_dimensions == 2:
             return False
         return True
 
-    def surface(
-        self: PolyDataT, mesh_class: PolyDataT | NoneType = None
-    ) -> PolyDataT:
+    def surface(self: PolyDataT, mesh_class: PolyDataT | NoneType = None) -> PolyDataT:
         """
         Returns the surface of the mesh as another `PolyData` instance.
 
@@ -1230,7 +1242,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         for block in blocks:
             NDIM = block.celldata.Geometry.number_of_spatial_dimensions
             assert NDIM == 3, "This is only for 3d cells."
-            triangles.append(block.cd.extract_surface(detach=False)[-1])
+            triangles.append(block.celldata.extract_surface(detach=False)[-1])
         triangles = np.vstack(triangles)
 
         if len(blocks) > 1:
@@ -1239,9 +1251,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
         frames = frames_of_surfaces(coords, triangles)
 
-        pointtype = self.__class__._point_class_
-        pd = pointtype(coords=coords, frame=frame)
-        cd = Triangle(topo=triangles, pointdata=pd, frames=frames)
+        pointtype = self.pointdata_class
+        pd = pointtype(x=coords, frame=frame)
+        cd = Triangle(topology=triangles, pointdata=pd, frames=frames)
 
         return mesh_class(pd, cd)
 
@@ -1273,7 +1285,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         Returns the ids of the cells along the walk.
         """
         blocks = self.cellblocks(inclusive=True)
-        m = map(lambda b: b.cd.id, blocks)
+        m = map(lambda b: b.celldata.id, blocks)
         return np.concatenate(list(m))
 
     def cell_indices(self) -> ndarray:  # pragma: no cover
@@ -1297,11 +1309,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             If True, merges node numbering. Default is False.
         """
         s: PolyData = self.source()
-        polydata = PolyData(s.pd, frame=s.frame)
+        polydata = PolyData(s.pointdata, frame=s.frame)
         l0 = len(self.address)
 
         if self.celldata is not None:
-            db = deepcopy(self.cd.db)
+            db = deepcopy(self.celldata)
             cd = self.celltype(container=polydata, db=db)
             polydata.celldata = cd
             polydata.celltype = self.celltype
@@ -1309,7 +1321,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         for cb in self.cellblocks(inclusive=False):
             addr = cb.address
             if len(addr) > l0:
-                db = deepcopy(cb.cd.db)
+                db = deepcopy(cb.celldata)
                 cd = cb.celltype(container=polydata, db=db)
                 assert cd is not None
                 polydata[addr[l0:]] = PolyData(None, cd)
@@ -1327,12 +1339,12 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         assert self.is_root(), "This must be called on he root object!"
         topo = self.topology()
         inds = np.unique(topo)
-        pointtype = self.__class__._point_class_
-        self.pointdata = pointtype(db=self.pd[inds])
-        imap = inds_to_invmap_as_dict(self.pd.id)
+        pointtype = self.pointdata_class
+        self.pointdata = pointtype(db=self.pointdata[inds])
+        imap = inds_to_invmap_as_dict(self.pointdata.id)
         [cb.rewire(imap=imap) for cb in self.cellblocks(inclusive=True)]
         self._point_index_manager = IndexManager()
-        self.pointdata.id = atleast1d(self.pim.generate_np(len(self.pd)))
+        self.pointdata.id = atleast1d(self.pim.generate_np(len(self.pointdata)))
         return self
 
     def move(
@@ -1374,9 +1386,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             raise Exception("This is only for blocks with a point source.")
         return subject
 
-    def rotate(
-        self: PolyDataT, *args, inplace: bool = True, **kwargs
-    ) -> PolyDataT:
+    def rotate(self: PolyDataT, *args, inplace: bool = True, **kwargs) -> PolyDataT:
         """
         Rotates and returns the object. Positional and keyword arguments
         not listed here are forwarded to :class:`sigmaepsilon.math.linalg.frame.ReferenceFrame`
@@ -1617,8 +1627,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         coords = source.coords()
         blocks = self.cellblocks(inclusive=True)
 
-        def foo(b: PolyData[PointData, PolyCell]):
-            t = b.cd.topology().to_numpy()
+        def foo(b: PolyData[PointData, CellData]):
+            t = b.celldata.topology().to_numpy()
             return cell_centers_bulk(coords, t)
 
         centers = np.vstack(list(map(foo, blocks)))
@@ -1667,8 +1677,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             missing_axes = list(all_axes - input_axes)
             center[missing_axes] = 0.0
         for block in source.pointblocks(inclusive=True):
-            block_points = block.pd.x
-            block.pd.x = block_points - center
+            block_points = block.pointdata.x
+            block.pointdata.x = block_points - center
         return subject
 
     def k_nearest_cell_neighbours(
@@ -1809,15 +1819,15 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
     def _rotate_attached_cells_(self, *args, **kwargs):
         for block in self.cellblocks(inclusive=True):
-            block.cd._rotate_(*args, **kwargs)
+            block.celldata._rotate_(*args, **kwargs)
 
     def _in_all_pointdata_(self, key: str) -> bool:
         blocks = self.pointblocks(inclusive=True)
-        return all(list(map(lambda b: key in b.pointdata.db.fields, blocks)))
+        return all(list(map(lambda b: key in b.pointdata.fields, blocks)))
 
     def _in_all_celldata_(self, key: str) -> bool:
         blocks = self.cellblocks(inclusive=True)
-        return all(list(map(lambda b: key in b.celldata.db.fields, blocks)))
+        return all(list(map(lambda b: key in b.celldata.fields, blocks)))
 
     def _detach_block_data_(self, data: str | ndarray | NoneType = None) -> Iterator:
         blocks = self.cellblocks(inclusive=True, deep=True)
@@ -1828,14 +1838,14 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
             point_data = None
             if isinstance(data, ndarray):
-                if not data.shape[0] == len(source.pd):
+                if not data.shape[0] == len(source.pointdata):
                     raise ValueError(
                         "The length of scalars must match the number of points."
                     )
                 point_data = data
             elif isinstance(data, str):
-                if data in source.pd.fields:
-                    point_data = source.pd.db[data].to_numpy()
+                if data in source.pointdata.fields:
+                    point_data = source.pointdata[data].to_numpy()
             else:
                 if data is not None:
                     if not isinstance(data, str):
@@ -1847,8 +1857,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             else:
                 c, t = detach_mesh_bulk(coords, topo)
                 if data is not None:
-                    if data in block.cd.fields:
-                        d = block.cd.db[data].to_numpy()
+                    if data in block.celldata.fields:
+                        d = block.celldata[data].to_numpy()
                         if len(d.shape) == 2:
                             c, t, d = explode_mesh_data_bulk(c, t, d)
                         else:
@@ -1874,7 +1884,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             elif isinstance(scalars, str):
                 if block.source(scalars) is not None:
                     res.append(True)
-                elif scalars in block.cd.fields:
+                elif scalars in block.celldata.fields:
                     res.append(True)
                 else:
                     res.append(False)
@@ -2064,8 +2074,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         source = self.source()
 
         for cb in self.cellblocks(inclusive=True):
-            if cb.celldata.pd is None:
-                cb.celldata.pd = source.pd
+            if cb.celldata.pointdata is None:
+                cb.celldata.pointdata = source.pointdata
 
         self._generate_ids()
 
@@ -2077,8 +2087,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         root = self.root
 
         for cb in self.cellblocks(inclusive=True):
-            GIDs = root.cim.generate_np(len(cb.celldata.db))
-            cb.celldata.db.id = atleast1d(GIDs)
+            GIDs = root.cim.generate_np(len(cb.celldata))
+            cb.celldata.id = atleast1d(GIDs)
 
         for pb in self.pointblocks(inclusive=True):
             GIDs = root.pim.generate_np(len(pb.pointdata))
@@ -2101,9 +2111,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             is_root = self is root
 
         if has_cd and not is_root:
-            self._recycle_ids(root.cim, self.celldata.db.id)
-            dbkey = self.celldata.db._dbkey_id_
-            del self.celldata.db._wrapped[dbkey]
+            self._recycle_ids(root.cim, self.celldata.id)
+            dbkey = self.celldata._dbkey_id_
+            del self.celldata._wrapped[dbkey]
 
         if has_pd and not is_root:
             self._recycle_ids(root.pim, self.pointdata.id)

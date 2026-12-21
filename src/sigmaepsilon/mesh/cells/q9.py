@@ -4,8 +4,8 @@ import numpy as np
 from numpy import ndarray
 from sympy import symbols
 
-from ..geometry import PolyCellGeometry2d
-from ..data.polycell import PolyCell
+from ..geometry import CellGeometry2d
+from ..data.celldata import CellData2d
 from ..utils.cells.q9 import (
     shp_Q9_multi,
     dshp_Q9_multi,
@@ -16,14 +16,14 @@ from ..utils.numint import Gauss_Legendre_Quad_9
 from ..utils.topology import Q4_to_T3, Q9_to_Q4
 
 
-class Q9(PolyCell):
+class Q9(CellData2d):
     """
     Class for 9-noded biquadratic quadrilaterals.
     """
 
     label = "Q9"
 
-    class Geometry(PolyCellGeometry2d):
+    class Geometry(CellGeometry2d):
         number_of_nodes = 9
         vtk_cell_id = 28
         shape_function_evaluator = shp_Q9_multi

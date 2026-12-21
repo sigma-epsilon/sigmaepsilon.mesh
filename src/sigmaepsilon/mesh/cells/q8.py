@@ -2,8 +2,8 @@ import numpy as np
 from numpy import ndarray
 from sympy import symbols, Symbol
 
-from ..geometry import PolyCellGeometry2d
-from ..data.polycell import PolyCell
+from ..geometry import CellGeometry2d
+from ..data.celldata import CellData2d
 from ..utils.cells.q8 import (
     shp_Q8_multi,
     dshp_Q8_multi,
@@ -14,14 +14,14 @@ from ..utils.numint import Gauss_Legendre_Quad_9
 from ..utils.topology import Q8_to_T3, trimap_Q8
 
 
-class Q8(PolyCell):
+class Q8(CellData2d):
     """
     Class for 8-noded quadratic quadrilaterals.
     """
 
     label = "Q8"
 
-    class Geometry(PolyCellGeometry2d):
+    class Geometry(CellGeometry2d):
         number_of_nodes = 8
         vtk_cell_id = 23
         shape_function_evaluator = shp_Q8_multi

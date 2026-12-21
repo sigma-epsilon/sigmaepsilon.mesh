@@ -4,22 +4,22 @@ import numpy as np
 from numpy import ndarray
 from sympy import symbols
 
-from ..geometry import PolyCellGeometry3d
-from ..data.polycell import PolyCell
+from ..geometry import CellGeometry3d
+from ..data.celldata import CellData3d
 from ..utils.cells.tet10 import (
     monoms_TET10,
 )
 from ..utils.numint import Gauss_Legendre_Tet_4
 
 
-class TET10(PolyCell):
+class TET10(CellData3d):
     """
     Class for 10-node tetrahedra.
     """
 
     label = "TET10"
 
-    class Geometry(PolyCellGeometry3d):
+    class Geometry(CellGeometry3d):
         number_of_nodes = 10
         vtk_cell_id = 24
         monomial_evaluator = monoms_TET10

@@ -16,7 +16,7 @@ pytestmark = pytest.mark.audit("2.8")
 
 
 def test_set_nodal_distribution_factors(mixed_mesh: PolyData):
-    cd = mixed_mesh["Solids"].cd.db
+    cd = mixed_mesh["Solids"].celldata
     factors = np.full((2, 8), 0.5)
 
     cd.set_nodal_distribution_factors(factors)
@@ -26,7 +26,7 @@ def test_set_nodal_distribution_factors(mixed_mesh: PolyData):
 
 def test_set_nodal_distribution_factors_of_all_cells(mixed_mesh: PolyData):
     # factors for every cell of the mesh, indexed by global cell id
-    cd = mixed_mesh["Beams"].cd.db
+    cd = mixed_mesh["Beams"].celldata
     factors = np.arange(9 * 2, dtype=float).reshape(9, 2)
 
     cd.set_nodal_distribution_factors(factors)
@@ -38,14 +38,14 @@ def test_set_nodal_distribution_factors_of_all_cells(mixed_mesh: PolyData):
 def test_export_does_not_modify_fields_argument(mixed_mesh: PolyData, method):
     fields = ["_topology"]
 
-    getattr(mixed_mesh["Solids"].cd.db, method)("_id", fields=fields)
+    getattr(mixed_mesh["Solids"].celldata, method)("_id", fields=fields)
 
     assert fields == ["_topology"]
 
 
 @pytest.mark.parametrize("method", ["to_dict", "to_list"])
 def test_export_accepts_a_tuple_of_fields(mixed_mesh: PolyData, method):
-    getattr(mixed_mesh["Solids"].cd.db, method)("_id", fields=("_topology",))
+    getattr(mixed_mesh["Solids"].celldata, method)("_id", fields=("_topology",))
 
 
 def test_index_manager_uses_up_the_queue_first():

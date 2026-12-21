@@ -60,7 +60,7 @@ def test_linedata_defaults_live_in_instance_state():
     frame = CartesianFrame(dim=3)
     coords = np.zeros((11, 3))
     lines = LineData(
-        PointData(coords=coords, frame=frame), L2(topo=BEAM_TOPOLOGY, frames=frame)
+        PointData(x=coords, frame=frame), L2(topology=BEAM_TOPOLOGY, frames=frame)
     )
 
     assert dict(lines.config[KEY]) == {
@@ -75,7 +75,7 @@ def test_plotting_with_scalars_keeps_the_stored_colour(mixed_mesh: PolyData):
     pytest.importorskip("pyvista")
     block = mixed_mesh["Beams"]
     block.config[KEY]["color"] = "red"
-    scalars = np.arange(len(mixed_mesh.pd), dtype=float)
+    scalars = np.arange(len(mixed_mesh.pointdata), dtype=float)
 
     mixed_mesh.pvplot(
         notebook=False, scalars=scalars, return_plotter=True, off_screen=True

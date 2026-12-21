@@ -35,6 +35,111 @@ Type variables
      - ``PolyDataT``
 
 
+Classes of the cells
+====================
+
+*Deprecated in 3.6.* The cells of a block are one object. Until now a cell type, like
+``Q4``, was a ``PolyCell`` that kept its data in a separate ``CellData``. ``CellData``
+is now the base class of the cell types and has every method of ``PolyCell``, and
+``CellData1d``, ``CellData2d`` and ``CellData3d`` are the bases by dimension.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old name
+     - New name
+   * - ``PolyCell``
+     - ``CellData``, or ``CellData1d``, ``CellData2d``, ``CellData3d`` in the bases of a cell type
+   * - ``PolyCellGeometry``, ``PolyCellGeometry1d``, ``PolyCellGeometry2d``, ``PolyCellGeometry3d``
+     - ``CellGeometry``, ``CellGeometry1d``, ``CellGeometry2d``, ``CellGeometry3d``
+   * - ``PolyCellProtocol``
+     - ``CellDataProtocol``
+   * - ``GeometryProtocol``
+     - ``CellGeometryProtocol``
+
+The attribute ``db`` of the cells returns the cells themselves, so ``cd.db`` and
+``cd.db.db`` still reach the data. Leave it out:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``cd.db.nodes``
+     - ``cd.nodes``
+   * - ``cd.db["key"]``, ``cd.db.db["key"]``
+     - ``cd["key"]``
+   * - ``cd.db.fields``, ``cd.db.db.fields``
+     - ``cd.fields``
+   * - ``cd.db.db`` for the Awkward array
+     - ``cd.to_ak()``
+
+This is only about the cells. ``PointData.db`` is still the Awkward array of the points.
+
+A cell type with a data class of its own set it as ``data_class``. Such classes work
+until 4.0 with a warning. Derive the cell type from the data class instead:
+
+.. code-block:: python
+
+   import numpy as np
+   from sigmaepsilon.mesh.cells import Q4
+   from sigmaepsilon.mesh.data import CellData
+
+
+   class ColoredCells(CellData):
+       @property
+       def color(self) -> np.ndarray:
+           return self._wrapped["color"].to_numpy()
+
+
+   class ColoredQ4(ColoredCells, Q4):
+       label = "ColoredQ4"
+
+
+Keywords and properties
+=======================
+
+*Deprecated in 3.6.*
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old name
+     - New name
+   * - ``PolyData(pd=..., cd=...)``
+     - ``PolyData(pointdata=..., celldata=...)``
+   * - ``PolyData.pd``, ``PolyData.cd``
+     - ``PolyData.pointdata``, ``PolyData.celldata``
+   * - ``PointData(coords=...)``
+     - ``PointData(x=...)``
+   * - ``Q4(topo=...)``, and the same for every cell type
+     - ``Q4(topology=...)``
+   * - ``Q4(pd=...)``
+     - ``Q4(pointdata=...)``
+   * - ``CellData.pd``
+     - ``CellData.pointdata``
+
+Positional arguments are not affected. The keywords ``coords`` and ``topo`` of functions
+stay as they are.
+
+
+Hooks of subclasses
+===================
+
+*Deprecated in 3.6.* The class attributes that subclasses of ``PolyData`` and
+``PointData`` override. Overriding the old ones works until 4.0.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old name
+     - New name
+   * - ``PolyData._point_class_``
+     - ``PolyData.pointdata_class``
+   * - ``PolyData._point_array_class_``
+     - ``PointData.pointcloud_class``, and ``PointData.pointcloud()`` for the points of a block
+
+
 Metaclasses
 ===========
 

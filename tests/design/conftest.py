@@ -28,7 +28,7 @@ def mixed_mesh() -> PolyData:
     """
     frame = CartesianFrame(dim=3)
     coords, topology = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
-    mesh = PolyData(PointData(coords=coords, frame=frame))
-    mesh["Solids"] = PolyData(H8(topo=topology, frames=frame))
-    mesh["Beams"] = PolyData(L2(topo=BEAM_TOPOLOGY, frames=frame))
+    mesh = PolyData(PointData(x=coords, frame=frame))
+    mesh["Solids"] = PolyData(H8(topology=topology, frames=frame))
+    mesh["Beams"] = PolyData(L2(topology=BEAM_TOPOLOGY, frames=frame))
     return mesh

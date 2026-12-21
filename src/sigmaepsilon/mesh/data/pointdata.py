@@ -1,4 +1,4 @@
-from typing import Union, Iterable, Optional
+from typing import ClassVar, Union, Iterable, Optional
 from types import NoneType
 
 import numpy as np
@@ -10,6 +10,7 @@ from sigmaepsilon.math.linalg import ReferenceFrame as FrameLike
 from sigmaepsilon.math.logical import isboolarray, isintegerarray
 from sigmaepsilon.math.linalg.sparse import csr_matrix
 
+from .._deprecation import renamed_keyword
 from .akwrapper import AkWrapper
 from .meta import DataMeta
 from ._state import frame_from_state, frame_to_state
@@ -38,10 +39,13 @@ class PointData(AkWrapper, metaclass=DataMeta):
 
     Parameters
     ----------
+    x: numpy.ndarray, Optional
+        Coordinates of some points as a 2d NumPy float array. It can also be the first
+        positional argument. Default is `None`.
     points: numpy.ndarray, Optional
-        Coordinates of some points as a 2d NumPy float array. Default is `None`.
+        Same as `x`. Default is `None`.
     coords: numpy.ndarray, Optional
-        Same as `points`. Default is `None`.
+        Deprecated, use `x`.
     frame: CartesianFrame, Optional
         The coordinate frame the points are understood in. Default is `None`, which
         means the standard global frame (the ambient frame).
@@ -51,12 +55,12 @@ class PointData(AkWrapper, metaclass=DataMeta):
     >>> from sigmaepsilon.mesh import CartesianFrame, PointData, triangulate
     >>> frame = CartesianFrame(dim=3)
     >>> coords = triangulate(size=(800, 600), shape=(10, 10))[0]
-    >>> pd = PointData(coords=coords, frame=frame)
+    >>> pd = PointData(x=coords, frame=frame)
     >>> pd.activity = np.ones((len(pd)), dtype=bool)
     >>> pd.id = np.arange(len(pd))
     """
 
-    _point_cls_ = PointCloud
+    pointcloud_class: ClassVar[type[PointCloud]] = PointCloud
     _frame_class_ = CartesianFrame
     _attr_map_ = {
         "x": "__x",  # coordinates
@@ -68,14 +72,17 @@ class PointData(AkWrapper, metaclass=DataMeta):
         self,
         *args,
         points: Optional[Union[ndarray, NoneType]] = None,
-        coords: Optional[Union[ndarray, NoneType]] = None,
+        x: Optional[Union[ndarray, NoneType]] = None,
         wrap: Optional[Union[akRecord, NoneType]] = None,
         fields: Optional[Union[Iterable, NoneType]] = None,
         frame: Optional[Union[CartesianFrame, NoneType]] = None,
         db: Optional[Union[akRecord, NoneType]] = None,
         container: Optional[Union[PolyDataProtocol, NoneType]] = None,
+        coords: Optional[Union[ndarray, NoneType]] = None,
         **kwargs,
     ):
+        x = renamed_keyword(self, "coords", coords, "x", x)
+
         if db is not None:
             wrap = db
         elif wrap is None:
@@ -88,7 +95,7 @@ class PointData(AkWrapper, metaclass=DataMeta):
                 if isinstance(args[0], np.ndarray):
                     X = args[0]
             else:
-                X = points if coords is None else coords
+                X = points if x is None else x
 
             if X is None:
                 raise ValueError("Coordinates must be specified.")
@@ -106,8 +113,8 @@ class PointData(AkWrapper, metaclass=DataMeta):
 
         # coordinate frame
         if not isinstance(frame, FrameLike):
-            if coords is not None:
-                frame = gen_frame(coords)
+            if x is not None:
+                frame = gen_frame(x)
 
         self._frame = frame
 
@@ -127,7 +134,7 @@ class PointData(AkWrapper, metaclass=DataMeta):
 
     def __copy__(self) -> "PointData":
         frame = frame_from_state(frame_to_state(self.frame))
-        result = type(self)(db=self.db, frame=frame)
+        result = type(self)(db=self._wrapped, frame=frame)
 
         for k, v in self.__dict__.items():
             if k not in result.__dict__:
@@ -280,6 +287,21 @@ class PointData(AkWrapper, metaclass=DataMeta):
 
         self._wrapped[self._dbkey_id_] = value.astype(int)
 
+    def pointcloud(self) -> PointCloud:
+        """
+        Returns the points as an instance of `pointcloud_class`, with the frame and
+        the global indices of the points.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PointData
+        >>> PointData(x=np.eye(3)).pointcloud().shape
+        (3, 3)
+        """
+        inds = self.id if self.has_id else None
+        return self.pointcloud_class(self.x, frame=self.frame, inds=inds)
+
     def pull(self, key: str, ndf: Union[ndarray, csr_matrix] = None) -> ndarray:
         """
         Pulls data from the cells in the model. The pulled data is either copied or
@@ -309,9 +331,9 @@ class PointData(AkWrapper, metaclass=DataMeta):
 
         blocks = list(source.cellblocks(inclusive=True))
         b = blocks.pop(0)
-        cids = b.cd.id
-        topo = b.cd.nodes
-        celldata = b.cd.db[key].to_numpy()
+        cids = b.celldata.id
+        topo = b.celldata.nodes
+        celldata = b.celldata[key].to_numpy()
 
         if len(celldata.shape) == 1:
             nE, nNE = topo.shape
@@ -322,9 +344,9 @@ class PointData(AkWrapper, metaclass=DataMeta):
         collect_nodal_data(celldata, topo, cids, ndf, res)
 
         for b in blocks:
-            cids = b.cd.id
-            topo = b.cd.nodes
-            celldata = b.cd.db[key].to_numpy()
+            cids = b.celldata.id
+            topo = b.celldata.nodes
+            celldata = b.celldata[key].to_numpy()
             if len(celldata.shape) == 1:
                 nE, nNE = topo.shape
                 celldata = np.repeat(celldata, nNE).reshape(nE, nNE)

@@ -5,8 +5,8 @@ from sympy import symbols
 import numpy as np
 from numpy import ndarray
 
-from ..geometry import PolyCellGeometry3d
-from ..data.polycell import PolyCell
+from ..geometry import CellGeometry3d
+from ..data.celldata import CellData3d
 from ..utils.cells.h8 import (
     shp_H8_multi,
     dshp_H8_multi,
@@ -16,7 +16,7 @@ from ..utils.cells.h8 import (
 from ..utils.numint import Gauss_Legendre_Hex_Grid
 
 
-class H8(PolyCell):
+class H8(CellData3d):
     """
     Class for 8-node hexahedra.
 
@@ -30,7 +30,7 @@ class H8(PolyCell):
 
     label = "H8"
 
-    class Geometry(PolyCellGeometry3d):
+    class Geometry(CellGeometry3d):
         number_of_nodes = 8
         vtk_cell_id = 12
         shape_function_evaluator = shp_H8_multi

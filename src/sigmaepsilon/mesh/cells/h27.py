@@ -5,8 +5,8 @@ import numpy as np
 from numpy import ndarray
 import sympy as sy
 
-from ..geometry import PolyCellGeometry3d
-from ..data.polycell import PolyCell
+from ..geometry import CellGeometry3d
+from ..data.celldata import CellData3d
 from ..utils.cells.h27 import (
     shp_H27_multi,
     dshp_H27_multi,
@@ -16,7 +16,7 @@ from ..utils.cells.h27 import (
 from ..utils.numint import Gauss_Legendre_Hex_Grid
 
 
-class H27(PolyCell):
+class H27(CellData3d):
     """
     Class for 27-node triquadratic hexahedra.
 
@@ -46,7 +46,7 @@ class H27(PolyCell):
 
     label = "H27"
 
-    class Geometry(PolyCellGeometry3d):
+    class Geometry(CellGeometry3d):
         number_of_nodes = 27
         vtk_cell_id = 29
         shape_function_evaluator = shp_H27_multi

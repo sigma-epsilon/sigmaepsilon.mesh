@@ -1,15 +1,23 @@
 from .polydata import PolyData
 from .pointdata import PointData
-from .celldata import CellData
+from .celldata import CellData, CellData1d, CellData2d, CellData3d
 from .linedata import LineData
-from .polycell import PolyCell
 from .trimesh import TriMesh
+from .._deprecation import deprecated_names
 
 __all__ = [
     "PointData",
     "CellData",
+    "CellData1d",
+    "CellData2d",
+    "CellData3d",
     "PolyData",
     "LineData",
-    "PolyCell",
     "TriMesh",
+    # deprecated
+    "PolyCell",
 ]
+
+__getattr__ = deprecated_names(
+    __name__, {"PolyCell": ("sigmaepsilon.mesh.data", "CellData")}
+)

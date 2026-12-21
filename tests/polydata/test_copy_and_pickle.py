@@ -48,22 +48,22 @@ def mesh() -> PolyData:
     frame._origo = np.array([1.0, 2.0, 3.0])
     coords, topology = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
 
-    pd = PointData(coords=coords, frame=frame)
+    pd = PointData(x=coords, frame=frame)
     pd["temperature"] = np.arange(12, dtype=float)
     pd.activity = np.arange(12) % 2 == 0
     mesh = PolyData(pd)
 
-    solids = H8(topo=topology, frames=frame)
+    solids = H8(topology=topology, frames=frame)
     solids["density"] = np.array([1.0, 2.0])
     mesh["parts", "solids"] = PolyData(solids)
 
-    beams = L2(topo=np.array([[0, 4], [4, 8], [2, 6]]), areas=np.array([1.0, 2.0, 3.0]))
+    beams = L2(topology=np.array([[0, 4], [4, 8], [2, 6]]), areas=np.array([1.0, 2.0, 3.0]))
     mesh["parts", "beams"] = LineData(beams)
     mesh["parts", "beams"].config[KEY]["color"] = "red"
 
     x, triangles, _ = triangulate(size=(8, 6), shape=(3, 3))
     mesh["plate"] = TriMesh(
-        PointData(coords=x, frame=CartesianFrame(dim=3)), T3(topo=triangles, t=0.5)
+        PointData(x=x, frame=CartesianFrame(dim=3)), T3(topology=triangles, t=0.5)
     )
     mesh["parts"]["material"] = {"name": "steel"}
     mesh.name = "structure"
@@ -90,18 +90,18 @@ def assert_same_mesh(a: PolyData, b: PolyData):
         assert x.celltype is y.celltype
         assert x.config == y.config
 
-        assert (x.pd is None) == (y.pd is None)
-        if x.pd is not None:
-            assert type(x.pd) is type(y.pd)
-            assert_same_fields(x.pd.db, y.pd.db)
-            assert type(x.pd.frame) is type(y.pd.frame)
-            assert np.array_equal(x.pd.frame.axes, y.pd.frame.axes)
-            assert np.array_equal(x.pd.frame.origo, y.pd.frame.origo)
+        assert (x.pointdata is None) == (y.pointdata is None)
+        if x.pointdata is not None:
+            assert type(x.pointdata) is type(y.pointdata)
+            assert_same_fields(x.pointdata.db, y.pointdata.db)
+            assert type(x.pointdata.frame) is type(y.pointdata.frame)
+            assert np.array_equal(x.pointdata.frame.axes, y.pointdata.frame.axes)
+            assert np.array_equal(x.pointdata.frame.origo, y.pointdata.frame.origo)
 
-        assert (x.cd is None) == (y.cd is None)
-        if x.cd is not None:
-            assert type(x.cd) is type(y.cd)
-            assert_same_fields(x.cd.db.db, y.cd.db.db)
+        assert (x.celldata is None) == (y.celldata is None)
+        if x.celldata is not None:
+            assert type(x.celldata) is type(y.celldata)
+            assert_same_fields(x.celldata, y.celldata)
 
 
 def test_mesh(mesh: PolyData, round_trip):
@@ -119,30 +119,30 @@ def test_links_point_into_the_copy(mesh: PolyData, round_trip):
     assert result.is_root()
     for block in result.blocks(inclusive=True):
         assert block.root is result
-        if block.pd is not None:
-            assert block.pd.container is block
-        if block.cd is not None:
-            assert block.cd.container is block
-            assert block.cd.pd is block.source().pd
+        if block.pointdata is not None:
+            assert block.pointdata.container is block
+        if block.celldata is not None:
+            assert block.celldata.container is block
+            assert block.celldata.pointdata is block.source().pointdata
 
 
 def test_copy_is_independent(mesh: PolyData, round_trip):
     result = round_trip(mesh)
-    x = mesh.pd.x.copy()
-    axes = np.array(mesh.pd.frame.axes)
+    x = mesh.pointdata.x.copy()
+    axes = np.array(mesh.pointdata.frame.axes)
 
-    result.pd["temperature"] = np.zeros(12)
-    result["parts", "solids"].cd["density"] = np.zeros(2)
+    result.pointdata["temperature"] = np.zeros(12)
+    result["parts", "solids"].celldata["density"] = np.zeros(2)
     result["parts"]["material"]["name"] = "timber"
     result["parts", "beams"].config[KEY]["color"] = "blue"
     del result["plate"]
     result.rotate("Space", [0, 0, 1.0], "XYZ")
 
-    assert not np.allclose(result.pd.x, x)
-    assert np.array_equal(mesh.pd.x, x)
-    assert np.array_equal(mesh.pd.frame.axes, axes)
-    assert np.array_equal(mesh.pd["temperature"].to_numpy(), np.arange(12))
-    assert np.array_equal(mesh["parts", "solids"].cd["density"].to_numpy(), [1, 2])
+    assert not np.allclose(result.pointdata.x, x)
+    assert np.array_equal(mesh.pointdata.x, x)
+    assert np.array_equal(mesh.pointdata.frame.axes, axes)
+    assert np.array_equal(mesh.pointdata["temperature"].to_numpy(), np.arange(12))
+    assert np.array_equal(mesh["parts", "solids"].celldata["density"].to_numpy(), [1, 2])
     assert mesh["parts"]["material"] == {"name": "steel"}
     assert mesh["parts", "beams"].config[KEY]["color"] == "red"
     assert "plate" in mesh
@@ -153,11 +153,11 @@ def test_copy_can_be_edited(mesh: PolyData, round_trip):
     n_points, n_cells = result.pim.next, result.cim.next
     x, triangles, _ = triangulate(size=(1, 1), shape=(2, 2))
 
-    result["new"] = TriMesh(PointData(coords=x), T3(topo=triangles))
+    result["new"] = TriMesh(PointData(x=x), T3(topology=triangles))
 
-    assert np.array_equal(result["new"].pd.id, n_points + np.arange(len(x)))
-    assert np.array_equal(result["new"].cd.id, n_cells + np.arange(len(triangles)))
-    assert result.pd.x.flags.writeable == mesh.pd.x.flags.writeable
+    assert np.array_equal(result["new"].pointdata.id, n_points + np.arange(len(x)))
+    assert np.array_equal(result["new"].celldata.id, n_cells + np.arange(len(triangles)))
+    assert result.pointdata.x.flags.writeable == mesh.pointdata.x.flags.writeable
 
 
 def test_methods_of_the_copy(mesh: PolyData, round_trip):
@@ -173,13 +173,13 @@ def test_block_becomes_the_root_of_a_new_mesh(mesh: PolyData, round_trip):
 
     assert result.is_root() and result.key is None
     assert list(result.keys()) == ["solids", "beams", "material"]
-    assert np.array_equal(result["solids"].cd.id, [0, 1])
-    assert np.array_equal(result["beams"].cd.id, [2, 3, 4])
+    assert np.array_equal(result["solids"].celldata.id, [0, 1])
+    assert np.array_equal(result["beams"].celldata.id, [2, 3, 4])
     assert result.cim.next == 5
     # the points of the mesh are still available through the cells
-    assert np.array_equal(result["solids"].cd.pd.x, mesh.pd.x)
+    assert np.array_equal(result["solids"].celldata.pointdata.x, mesh.pointdata.x)
     # the original is left alone
-    assert np.array_equal(mesh["parts", "solids"].cd.id, [0, 1])
+    assert np.array_equal(mesh["parts", "solids"].celldata.id, [0, 1])
     assert mesh["parts"].parent is mesh
 
 
@@ -193,9 +193,9 @@ def test_block_without_point_data_shortcut(mesh: PolyData, round_trip):
 
 
 def test_ids_set_by_the_user_are_kept(mesh: PolyData, round_trip):
-    mesh.pd.id = np.arange(100, 112)
+    mesh.pointdata.id = np.arange(100, 112)
 
-    assert np.array_equal(round_trip(mesh).pd.id, np.arange(100, 112))
+    assert np.array_equal(round_trip(mesh).pointdata.id, np.arange(100, 112))
 
 
 def test_copy_of_a_locked_mesh_is_not_locked(mesh: PolyData, round_trip):
@@ -210,12 +210,12 @@ def test_copy_of_a_locked_mesh_is_not_locked(mesh: PolyData, round_trip):
 
 
 def test_point_data(mesh: PolyData, round_trip):
-    result = round_trip(mesh.pd)
+    result = round_trip(mesh.pointdata)
 
     assert type(result) is PointData
     assert result.container is None
-    assert_same_fields(mesh.pd.db, result.db)
-    assert np.array_equal(result.frame.axes, mesh.pd.frame.axes)
+    assert_same_fields(mesh.pointdata.db, result.db)
+    assert np.array_equal(result.frame.axes, mesh.pointdata.frame.axes)
     assert np.array_equal(result.frame.origo, [1.0, 2.0, 3.0])
 
 
@@ -226,35 +226,32 @@ def test_point_data_without_frame(round_trip):
 
 
 def test_cells(mesh: PolyData, round_trip):
-    cells = mesh["parts", "solids"].cd
+    cells = mesh["parts", "solids"].celldata
     result = round_trip(cells)
 
     assert type(result) is H8
     assert result.container is None
-    assert_same_fields(cells.db.db, result.db.db)
-    assert np.array_equal(result.pd.x, mesh.pd.x)
+    assert_same_fields(cells, result)
+    assert np.array_equal(result.pointdata.x, mesh.pointdata.x)
     assert result.volume() == pytest.approx(cells.volume())
 
 
-def test_cell_data_and_wrapper(mesh: PolyData, round_trip):
-    db = mesh["parts", "solids"].cd.db
+def test_wrapper(round_trip):
     wrapper = AkWrapper(fields={"a": np.arange(3)})
 
-    assert type(round_trip(db)) is type(db)
-    assert_same_fields(db.db, round_trip(db).db)
     assert type(round_trip(wrapper)) is AkWrapper
     assert_same_fields(wrapper.db, round_trip(wrapper).db)
 
 
 def test_additional_attributes(mesh: PolyData, round_trip):
     mesh.note = ["a"]
-    mesh.pd.note = ["b"]
-    mesh["plate"].cd.note = ["c"]
+    mesh.pointdata.note = ["b"]
+    mesh["plate"].celldata.note = ["c"]
     result = round_trip(mesh)
 
     assert result.note == ["a"] and result.note is not mesh.note
-    assert result.pd.note == ["b"]
-    assert result["plate"].cd.note == ["c"]
+    assert result.pointdata.note == ["b"]
+    assert result["plate"].celldata.note == ["c"]
 
 
 def test_shallow_copy_shares_the_data(mesh: PolyData):
@@ -262,6 +259,6 @@ def test_shallow_copy_shares_the_data(mesh: PolyData):
     result = mesh.copy()
 
     assert list(result.keys()) == keys
-    assert result.pd is mesh.pd
-    assert result["plate"].cd is mesh["plate"].cd
+    assert result.pointdata is mesh.pointdata
+    assert result["plate"].celldata is mesh["plate"].celldata
     assert result["parts"]["material"] is mesh["parts"]["material"]

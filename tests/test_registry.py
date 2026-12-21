@@ -10,7 +10,7 @@ import pytest
 import sigmaepsilon.mesh.cells as cells
 from sigmaepsilon.mesh import LineData, PointData, PolyData, TriMesh
 from sigmaepsilon.mesh.cells import H8
-from sigmaepsilon.mesh.data import CellData, PolyCell
+from sigmaepsilon.mesh.data import CellData
 from sigmaepsilon.mesh.data.meta import DataMeta
 from sigmaepsilon.mesh.data.registry import ClassRegistry, celltypes, containers
 from sigmaepsilon.mesh.helpers import meshio_to_celltype, vtk_to_celltype
@@ -47,7 +47,7 @@ def test_containers_are_registered():
 
 
 def test_base_label_follows_from_the_inheritance():
-    class Common(PolyCell):
+    class Common(CellData):
         pass
 
     class H8Solid(Common, H8):
@@ -109,13 +109,13 @@ def test_unknown_label():
 
 
 def test_one_metaclass():
-    for cls in (PointData, CellData, PolyCell, H8):
+    for cls in (PointData, CellData, CellData, H8):
         assert type(cls) is DataMeta
 
 
 def test_geometry_is_checked():
     with pytest.raises(TypeError, match="does not implement"):
 
-        class Wrong(PolyCell):
+        class Wrong(CellData):
             class Geometry:
                 pass

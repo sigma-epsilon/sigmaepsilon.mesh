@@ -13,7 +13,7 @@ else:
     import pyvista as pv
     from typing import Union
 
-    from ..data import PolyData, PointData, PolyCell
+    from ..data import PolyData, PointData, CellData
     from ..space import CartesianFrame
 
     from ..helpers import vtk_to_celltype
@@ -52,12 +52,12 @@ else:
                 raise TypeError(f"Can't import from type {type(pvobj)}.")
 
         GlobalFrame = CartesianFrame(dim=3)
-        pd = PointData(coords=coords, frame=GlobalFrame)
+        pd = PointData(x=coords, frame=GlobalFrame)
         polydata = PolyData(pd)
 
         for vtkid, vtktopo in cells_dict.items():
             if vtkid in vtk_to_celltype:
-                celltype: PolyCell = vtk_to_celltype[vtkid]
+                celltype: CellData = vtk_to_celltype[vtkid]
 
                 NDIM = celltype.Geometry.number_of_spatial_dimensions
                 if NDIM == 1:
@@ -67,7 +67,7 @@ else:
                 elif NDIM == 3:
                     frames = GlobalFrame
 
-                cd = celltype(topo=vtktopo, frames=frames)
+                cd = celltype(topology=vtktopo, frames=frames)
                 polydata[vtkid] = PolyData(cd)
             else:  # pragma: no cover
                 raise NotImplementedError(

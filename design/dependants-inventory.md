@@ -18,27 +18,29 @@ fem doesn't call `set_nodal_distribution_factors`, `ndf`, `IndexManager`, `Point
 
 ### P2 (release 3.6): class layout and renames
 
-- [ ] **`PolyCell` → `CellData`** (P2.2): imported and subclassed in 19 source files.
+Ported on the branch `refactor/mesh-class-layout` of `solid.fem`.
+
+- [x] **`PolyCell` → `CellData`** (P2.2): imported and subclassed in 19 source files.
   - The cell classes: `cells/andes.py:11`, `bernoulli2.py:1`, `bernoulli3.py:1`, `cook.py:8`, `cst.py:1`, `h27.py:1`, `h8.py:1`, `lst.py:1`, `q4.py:1`, `q8.py:1`, `q9.py:3`, `tet10.py:1`, `tet4.py:1`, `timoshenko2.py:1`, `timoshenko3.py:1`.
   - The data layer and the boundary conditions: `data/finiteelement.py:33,73,77`, `ebc/body2body.py:8,29,31,53,54,90,91`, `ebc/node2node.py:8,57,58`, `utils/ebc.py:9,25`.
   - P2.6 rebases the cell classes on `mesh`'s cell types (`class H8Solid(FemCellData, H8)`).
-- [ ] **`data_class`** (P2.2, removed without an alias): `data/finiteelement.py:140` sets `data_class = CellData[FD, PD]`, fem's own cell data. The merged `CellData` takes over its role in P2.6.
-- [ ] **`.db`** (P2.2, then returns the instance itself with a warning): 40 uses in 11 source files. Most read or write fields of the wrapped cell data through `self.db.<field>`.
+- [x] **`data_class`** (P2.2, a shim with a warning until 4.0): `data/finiteelement.py:140` sets `data_class = CellData[FD, PD]`, fem's own cell data. The merged `CellData` takes over its role in P2.6.
+- [x] **`.db`** (P2.2, then returns the instance itself with a warning): 40 uses in 11 source files. Most read or write fields of the wrapped cell data through `self.db.<field>`.
   - The cell data: `data/finiteelement.py:164–246,475`, `data/finiteelement1d.py:85,86,219`, `data/shellelement.py:300–306,402,458–487`, `data/element_results.py:412–416,498`, `data/membraneelement.py:149`, `data/plateelement.py:39`.
   - Other modules: `cells/allman84.py:282,284`, `data/celldata.py:228`, `data/mesh.py:378`, `data/pointdata.py:102,152`, `model/truss.py:54,61`.
   - Tests: 18 hits in 3 files.
-- [ ] **`ABCMeta_PolyCell`** (P2.3, alias of `DataMeta`): `typing/abcfemcell.py:3,90`. `ABCMeta_FemCell` subclasses it and checks `Model` and `Geometry` when a class is created. `DataMeta` must stay subclassable for this, or fem moves the checks to `__init_subclass__`.
-- [ ] **Type variables** (P2.1): `PointDataLike` and friends in `typing/celldata.py:15,19,20` and `typing/finiteelement.py:24,29,30`. Port them to `PointDataT`, `CellDataT` and `PolyDataT`.
-- [ ] **Geometry and protocol names** (P2.4):
+- [x] **`ABCMeta_PolyCell`** (P2.3, alias of `DataMeta`): `typing/abcfemcell.py:3,90`. `ABCMeta_FemCell` subclasses it and checks `Model` and `Geometry` when a class is created. `DataMeta` must stay subclassable for this, or fem moves the checks to `__init_subclass__`.
+- [x] **Type variables** (P2.1): `PointDataLike` and friends in `typing/celldata.py:15,19,20` and `typing/finiteelement.py:24,29,30`. Port them to `PointDataT`, `CellDataT` and `PolyDataT`.
+- [x] **Geometry and protocol names** (P2.4):
   - `PolyCellGeometry`, `PolyCellGeometry1d` and `PolyCellGeometry3d` in `approximator.py:8,17` and `cells/h20.py:8,19`. Rename to `CellGeometry*`.
   - `GeometryProtocol` and `PolyCellProtocol` in `typing/abcfemcell.py:4,121,124`, `typing/celldata.py:5,19` and `data/element_results.py:19,80`. Rename to `CellGeometryProtocol` and `CellDataProtocol`.
-- [ ] **`_point_class_`** (P2.4 → `pointdata_class`): `data/mesh.py:112`, where `FemMesh._point_class_ = PointData`.
-- [ ] **`.pd` / `.cd`** (P2.4 → `pointdata` / `celldata`): 37 source hits in `data/mesh.py` (24) and `structure.py` (13), plus one in `benchmarks/models.py:661`. Tests: 69 hits in 15 files. Docs: 16 hits in 10 files.
-- [ ] **Keywords `coords=` / `topo=`** (P2.4 → `x=` / `topology=`), also `pd=` / `cd=` (→ `pointdata=` / `celldata=`):
+- [x] **`_point_class_`** (P2.4 → `pointdata_class`): `data/mesh.py:112`, where `FemMesh._point_class_ = PointData`.
+- [x] **`.pd` / `.cd`** (P2.4 → `pointdata` / `celldata`): 37 source hits in `data/mesh.py` (24) and `structure.py` (13), plus one in `benchmarks/models.py:661`. Tests: 69 hits in 15 files. Docs: 16 hits in 10 files.
+- [x] **Keywords `coords=` / `topo=`** (P2.4 → `x=` / `topology=`), also `pd=` / `cd=` (→ `pointdata=` / `celldata=`):
   - Source: `coords=`/`topo=` in 13 files: `benchmarks/models.py:237,239,623`, `benchmarks/plates.py:171,173`, `cells/truss.py:31,59`, `cookbook/linstat_membrane_q9.py:107,108`, `data/finiteelement.py:160`, `data/finiteelement1d.py:363,446`, `data/mesh.py:98–101` (docstring), `data/pointdata.py:68` (docstring), `data/surfaceelement.py:193`, `data/volumeelement.py:116`, `examples.py:95,99`, `model/truss.py:261`, `structure.py:75,76`.
   - Tests and docs: `coords=`/`topo=` has 92 hits in 19 test files and 84 in 25 docs files. `pd=`/`cd=` has 2 hits in tests and 6 in docs.
   - `FiniteElement.__init__` (`data/finiteelement.py:158`) already accepts both `topo` and `topology`; keep `topology` only.
-- [ ] **Container registry** (P2.5): `FemMesh` and `LineMesh` register through `__init_subclass__`. They need a `label`, and no metaclass change: `FemMesh` keeps `ABC_FemMesh`.
+- [x] **Container registry** (P2.5): `FemMesh` and `LineMesh` register through `__init_subclass__`. They need a `label`, and no metaclass change: `FemMesh` keeps `ABC_FemMesh`.
 
 ### P3 (release 3.7): fields, schemas and storage
 

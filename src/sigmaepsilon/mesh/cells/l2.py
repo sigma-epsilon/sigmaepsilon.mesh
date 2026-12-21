@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 from functools import partial
 
-from ..geometry import PolyCellGeometry1d
-from ..data.polycell import PolyCell
+from ..geometry import CellGeometry1d
+from ..data.celldata import CellData1d
 from ..utils.cells.l2 import (
     shp_L2_multi,
     dshp_L2_multi,
@@ -14,14 +14,14 @@ from ..utils.numint import Gauss_Legendre_Line_Grid
 __all__ = ["L2"]
 
 
-class L2(PolyCell):
+class L2(CellData1d):
     """
     Class for 2-node line segments.
     """
 
     label = "L2"
 
-    class Geometry(PolyCellGeometry1d):
+    class Geometry(CellGeometry1d):
         number_of_nodes = 2
         vtk_cell_id = 3
         shape_function_evaluator = shp_L2_multi

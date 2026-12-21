@@ -104,7 +104,7 @@ class AkWrapper(Wrapper):
             Keyword arguments forwarded to :func:`awkward.to_parquet`.
         """
         if fields is None and len(args) == 0:
-            ak.to_parquet(self.db, path, **kwargs)
+            ak.to_parquet(self._wrapped, path, **kwargs)
         else:
             akdb = self.to_ak(*args, fields=fields, asarray=False)
             ak.to_parquet(akdb, path, **kwargs)
@@ -189,7 +189,7 @@ class AkWrapper(Wrapper):
             A list of keys that might identify data in a database.
             Default is None.
         """
-        db = self.db
+        db = self._wrapped
         return {f: db[f] for f in self._select_fields(*args, fields=fields)}
 
     def _select_fields(
@@ -202,7 +202,7 @@ class AkWrapper(Wrapper):
         selected = [] if fields is None else list(fields)
         selected.extend(args)
 
-        available = self.db.fields
+        available = self._wrapped.fields
 
         if len(selected) == 0:
             return available
@@ -227,7 +227,7 @@ class AkWrapper(Wrapper):
             Default is None.
         """
         if fields is None and len(args) == 0:
-            return self.db.to_list()
+            return self._wrapped.to_list()
 
         return self.to_akrecord(*args, fields=fields).to_list()
 
@@ -255,6 +255,9 @@ class AkWrapper(Wrapper):
         if attr in self.__dict__:
             return self.__dict__[attr]
 
+        if attr == "_wrapped":  # not set yet, e.g. while copying
+            raise AttributeError(attr)
+
         try:
             return getattr(self._wrapped, attr)
         except Exception:
@@ -267,7 +270,7 @@ class AkWrapper(Wrapper):
         if is_str and index in self.__class__._attr_map_:
             index = self.__class__._attr_map_[index]
 
-        return self.db[index]
+        return self._wrapped[index]
 
     def __setitem__(self, index: str, value: Iterable[Any]) -> None:
         if not isinstance(index, str):

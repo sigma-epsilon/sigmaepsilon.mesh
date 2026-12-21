@@ -5,8 +5,8 @@ import numpy as np
 from numpy import ndarray
 from sympy import symbols
 
-from ..geometry import PolyCellGeometry2d
-from ..data.polycell import PolyCell
+from ..geometry import CellGeometry2d
+from ..data.celldata import CellData2d
 from ..utils.cells.t6 import (
     shp_T6_multi,
     dshp_T6_multi,
@@ -17,7 +17,7 @@ from ..utils.numint import Gauss_Legendre_Tri_3a
 from ..utils.topology import T6_to_T3, T3_to_T6
 
 
-class T6(PolyCell):
+class T6(CellData2d):
     """
     Class for 6-noded triangles.
 
@@ -29,8 +29,8 @@ class T6(PolyCell):
     >>> A = CartesianFrame(dim=3)
     >>> coords, topo, _ = triangulate(size=(800, 600), shape=(10, 10))
     >>> coords, topo = T3_to_T6(coords, topo)
-    >>> pd = PointData(coords=coords, frame=A)
-    >>> cd = CellData(topo=topo)
+    >>> pd = PointData(x=coords, frame=A)
+    >>> cd = CellData(topology=topo)
     >>> trimesh = TriMesh(pd, cd)
     >>> trimesh.area()
     480000.0
@@ -39,7 +39,7 @@ class T6(PolyCell):
 
     label = "T6"
 
-    class Geometry(PolyCellGeometry2d):
+    class Geometry(CellGeometry2d):
         number_of_nodes = 6
         vtk_cell_id = 22
         shape_function_evaluator = shp_T6_multi
