@@ -5,6 +5,9 @@ They are slow, so they are left out by default. Run them with
 
     uv run pytest tests/test_docs_notebooks.py -m notebooks -n 4
 
+On CI, a notebook is run again once if it loses the connection to the virtual
+display (`RenderWindowUnavailable`), see `.circleci/config.yml`.
+
 A notebook that imports a package that isn't installed is skipped.
 """
 

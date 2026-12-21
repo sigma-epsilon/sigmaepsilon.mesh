@@ -83,7 +83,7 @@ jobs:
           command: uv sync --locked --no-default-groups --group test --python 3.12
       - run:
           name: Run the notebooks of the documentation
-          command: xvfb-run -a uv run --no-sync pytest tests/test_docs_notebooks.py -m notebooks -n 4 -rs --junitxml=test-results/notebooks.xml
+          command: xvfb-run -a uv run --no-sync pytest tests/test_docs_notebooks.py -m notebooks -n 4 -rs --reruns 1 --only-rerun RenderWindowUnavailable --junitxml=test-results/notebooks.xml
           environment:
             NUMBA_NUM_THREADS: "1"
             OMP_NUM_THREADS: "1"
