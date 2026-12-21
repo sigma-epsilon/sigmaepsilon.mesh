@@ -5588,6 +5588,8 @@ test = [
     { name = "coverage", version = "7.17.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "fonttools", version = "4.65.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "fonttools", version = "4.68.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "ipykernel", version = "7.3.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "ipykernel", version = "7.4.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "k3d" },
     { name = "networkx", version = "3.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
@@ -5671,6 +5673,7 @@ docs = [
 test = [
     { name = "coverage", specifier = ">=7.4.1" },
     { name = "fonttools", specifier = ">=4.43.0" },
+    { name = "ipykernel", specifier = ">=6.29.2" },
     { name = "k3d", specifier = ">=2.16.1" },
     { name = "networkx", specifier = ">=3.0" },
     { name = "pandas", specifier = ">=2.2.0" },

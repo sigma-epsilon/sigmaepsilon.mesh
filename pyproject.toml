@@ -82,6 +82,7 @@ dev = [
     "black>=24.8.0",
 ]
 test = [
+    "ipykernel>=6.29.2",
     "pyvista>=0.44.2",
     "pytest>=8.0.1",
     "pytest-cov>=4.1.0",
