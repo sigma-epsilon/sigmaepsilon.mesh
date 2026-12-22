@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Fields are NumPy arrays, validated on every write. Reads by name return NumPy arrays, which still have a `to_numpy` method until 4.0.
-- Writing the internal name of a core field (`cd["_id"] = ...`) raises `ValueError` instead of overwriting the field, and a user field can have the name of a core field.
+- Writing the internal name of a core field (`cd["_id"] = ...`) raises `ValueError` instead of overwriting the field, and a user field can have the name of a core field. Until 4.0, `data` rejects the internal names of the attribute maps (`pd.data["__x"] = ...`), which the exports still use.
 - When the blocks of a mesh are merged, a block without `activity` counts as active.
 
 ### Deprecated

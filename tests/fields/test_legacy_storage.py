@@ -143,6 +143,52 @@ def test_item_access_by_internal_and_public_names(mesh: PolyData):
     assert "x" in points and "__x" in points
 
 
+def test_string_access_by_internal_name(mesh: PolyData):
+    cells = mesh.celldata
+
+    with pytest.warns(DeprecationWarning) as record:
+        topology = cells.db["_topology"]
+    messages = [str(w.message) for w in record]
+    assert any("`CellData.db` is deprecated" in m for m in messages)
+    assert any("use `Element.connectivity`" in m for m in messages)
+    assert np.array_equal(topology, cells.connectivity)
+    with pytest.warns(DeprecationWarning, match=r"use `Element.connectivity`"):
+        assert np.array_equal(cells["_topology"], cells.connectivity)
+
+
+def test_internal_names_are_not_user_fields(mesh: PolyData):
+    points, cells = mesh.pointdata, mesh.celldata
+
+    with pytest.raises(ValueError, match=r"use `PointData.x`, or another name"):
+        points.data["__x"] = np.ones(len(points))
+    with pytest.raises(ValueError, match=r"use `Element.connectivity`"):
+        cells.data["_topology"] = np.ones(2)
+    # an entry of the attribute map of a subclass
+    with pytest.raises(ValueError, match=r"use `Element.data\['K'\]`"):
+        cells.data.set("_K", np.ones(2))
+    with pytest.raises(ValueError, match="internal name of the core field 'id'"):
+        cells["_id"] = np.zeros(2, dtype=int)
+    assert list(cells.data) == []
+
+    # the public names and other names are free
+    points.data["x"] = np.ones(len(points))
+    cells.data["_nodes"] = np.ones(2)
+    assert np.array_equal(points.data["x"], np.ones(len(points)))
+    assert list(cells.data) == ["_nodes"]
+
+
+def test_the_attribute_map_of_a_subclass_wins():
+    # mesh 3.6 merged the maps so that the base class won
+    class Element(L2):
+        _attr_map_ = {"activity": "_activity_"}
+
+    cells = Element(topology=np.array([[0, 1]]), activity=np.array([False]))
+
+    assert Element._attr_map_["activity"] == "_activity_"
+    assert np.array_equal(cells._wrapped["_activity_"], [False])
+    assert "_activity_" in cells.fields and "_activity" not in cells.fields
+
+
 def test_ragged_user_fields(mesh: PolyData):
     points = mesh.pointdata
     values = [[1.0]] * 6 + [[1.0, 2.0]] * 6
