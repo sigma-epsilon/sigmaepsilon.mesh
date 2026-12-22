@@ -16,7 +16,13 @@ from numpy import ndarray
 
 from .._deprecation import warn_change, warn_deprecated
 from ._state import deepcopy_from_state
-from .compat import LegacyRecord, as_legacy_array, legacy_value, ragged_value
+from .compat import (
+    GuardedUserFields,
+    LegacyRecord,
+    as_legacy_array,
+    legacy_value,
+    ragged_value,
+)
 from .fields import CoreFields, FieldHost, FieldStore, UserFields, infer_spec
 from .meta import DataMeta
 
@@ -73,8 +79,16 @@ class FieldHolder(metaclass=DataMeta):
 
     @property
     def data(self) -> UserFields:
-        """The user fields."""
-        return self._store.data
+        """
+        The user fields. Until 4.0, the internal names of the fields of version 3.6
+        (``"__x"``, ``"_topology"``, ...) can't be the names of user fields.
+        """
+        cls = type(self)
+        internal = {
+            key: cls._replacement_of(cls._public_target(public))
+            for key, public in cls._legacy_names().items()
+        }
+        return GuardedUserFields(self._store, internal, cls.__name__)
 
     def __len__(self) -> int:
         return self._store.n_items or 0
@@ -329,9 +343,13 @@ class FieldHolder(metaclass=DataMeta):
         public = {v: k for k, v in cls._legacy_aliases_.items()}.get(name, name)
         return cls._attr_map_.get(public, name)
 
-    def _replacement(self, target: tuple[str, str]) -> str:
+    @staticmethod
+    def _replacement_of(target: tuple[str, str]) -> str:
         kind, name = target
         return f"data[{name!r}]" if kind == "data" else name
+
+    def _replacement(self, target: tuple[str, str]) -> str:
+        return self._replacement_of(target)
 
     def _warn_legacy_key(self, key: str, target: tuple[str, str]) -> None:
         cls = type(self).__name__

@@ -229,7 +229,9 @@ Some behaviour changed with the storage:
 - A single value stands in for every item, for example ``Q4(topology=..., t=0.5)``
   stores the thickness once. Reading it returns a read-only array.
 - Writing the internal name of a core field, such as ``cd["_id"] = ...``, raises
-  ``ValueError`` instead of overwriting the global indices.
+  ``ValueError`` instead of overwriting the global indices. Until 4.0, ``data``
+  rejects every internal name of the attribute maps (``pd.data["__x"] = ...``,
+  ``cd.data["_topology"] = ...``), because the exports still use them.
 - Fields hold regular arrays. A ragged user field works until 4.0 with a
   ``FutureWarning``, and reads as an Awkward array.
 

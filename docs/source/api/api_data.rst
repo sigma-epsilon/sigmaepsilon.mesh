@@ -37,4 +37,4 @@ The common base of point and cell data, and the compatibility with the storage o
     :members: FieldHolder
 
 .. automodule:: sigmaepsilon.mesh.data.compat
-    :members: LegacyArray, LegacyRecord
+    :members: LegacyArray, LegacyRecord, GuardedUserFields

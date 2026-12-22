@@ -7,6 +7,9 @@ data of a block was an Awkward record whose fields had internal names (``"__x"``
   `to_numpy` method of the Awkward arrays returned before.
 - :class:`LegacyRecord` stands in for the Awkward record: ``cd._wrapped`` and
   ``pd.db`` return one. It reads and writes the fields under their internal names.
+- :class:`GuardedUserFields` is the ``data`` of point and cell data. It rejects
+  writes under the internal names, so that a user field can't take the name a field
+  is exported under.
 
 The internal name of a core field comes from the attribute map of the class, e.g.
 ``"_topology"`` for ``connectivity``. Other internal names of an attribute map, such
@@ -14,15 +17,17 @@ as the ones of a subclass written for 3.6, are user fields under the public name
 the map, and any other name is a user field under that name.
 """
 
-from typing import Any, Iterator
+from typing import Any, Iterator, Mapping
 
 import awkward as ak
 import numpy as np
 from numpy import ndarray
 
 from .._deprecation import warn_change
+from .fields import FieldSpec, FieldStore, Location, UserFields
 
 __all__ = [
+    "GuardedUserFields",
     "LegacyArray",
     "LegacyRecord",
     "as_legacy_array",
@@ -178,3 +183,58 @@ class LegacyRecord:
 
 def _column(value: Any) -> Any:
     return value if isinstance(value, ak.Array) else np.asarray(value)
+
+
+class GuardedUserFields(UserFields):
+    """
+    The user fields of point or cell data until 4.0. Writes under an internal name of
+    the attribute map of the class (``"_topology"``, ``"__x"``, fem's ``"_K"``) raise
+    `ValueError`: until 3.6 these were the names of the fields in the record and in
+    the exports, so a user field under one of them would clash with the field it
+    names. Reads aren't affected.
+
+    Parameters
+    ----------
+    store: :class:`~.fields.FieldStore`
+        The storage of the fields.
+    internal: Mapping[str, str]
+        The internal names, mapped to what to use instead.
+    owner: str
+        The name of the class, for the messages.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from sigmaepsilon.mesh import PointData
+    >>> pd = PointData(x=np.zeros((2, 3)))
+    >>> pd.data["__x"] = np.ones(2)
+    Traceback (most recent call last):
+    ...
+    ValueError: '__x' is the internal name of a field until 3.6, it can't be the name of a user field; use `PointData.x`, or another name
+    """
+
+    __slots__ = ("_internal", "_owner")
+
+    def __init__(self, store: FieldStore, internal: Mapping[str, str], owner: str):
+        super().__init__(store)
+        self._internal = internal
+        self._owner = owner
+
+    def set(
+        self,
+        name: str,
+        value: Any,
+        *,
+        spec: FieldSpec | None = None,
+        location: Location | None = None,
+        at: Any = None,
+    ) -> None:
+        self._check_name(name)
+        replacement = self._internal.get(name)
+        if replacement is not None:
+            raise ValueError(
+                f"{name!r} is the internal name of a field until 3.6, it can't be the "
+                f"name of a user field; use `{self._owner}.{replacement}`, or another "
+                "name"
+            )
+        super().set(name, value, spec=spec, location=location, at=at)
