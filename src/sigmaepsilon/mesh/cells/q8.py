@@ -17,6 +17,14 @@ from ..utils.topology import Q8_to_T3, trimap_Q8
 class Q8(CellData2d):
     """
     Class for 8-noded quadratic quadrilaterals.
+
+    Master cell
+    -----------
+    The master cell is the square :math:`[-1, 1]^2` of the coordinates :math:`(r,
+    s)`. Nodes 0 to 3 are the corners, counterclockwise from :math:`(-1, -1)`, and
+    nodes 4 to 7 are the midpoints of the edges 0-1, 1-2, 2-3 and 3-0.
+    The master coordinates of the nodes are given by ``Geometry.master_coordinates()``,
+    and :meth:`to_master` maps points to them.
     """
 
     label = "Q8"

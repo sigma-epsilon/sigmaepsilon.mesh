@@ -12,6 +12,18 @@ __all__ = ["L3"]
 class L3(CellData1d):
     """
     Class for 3-node line segments.
+
+    Master cell
+    -----------
+    The master cell is the interval :math:`[-1, 1]` of the coordinate :math:`r`. The
+    nodes are at -1, 0 and 1, in this order: the midpoint is node 1.
+    The master coordinates of the nodes are given by ``Geometry.master_coordinates()``,
+    and :meth:`to_master` maps points to them.
+
+    >>> import numpy as np
+    >>> from sigmaepsilon.mesh.cells import L3
+    >>> np.round(L3.Geometry.master_coordinates(), 3).tolist()
+    [-1.0, 0.0, 1.0]
     """
 
     label = "L3"

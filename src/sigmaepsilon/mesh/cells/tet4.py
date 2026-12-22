@@ -21,6 +21,15 @@ from ..utils.utils import cells_coords
 class TET4(CellData3d):
     """
     Class for 4-node tetrahedra.
+
+    Master cell
+    -----------
+    The master cell is the tetrahedron with the corners (-1/3, -1/3, -1/3), (2/3,
+    -1/3, -1/3), (-1/3, 2/3, -1/3) and (-1/3, -1/3, 2/3) in the coordinates
+    :math:`(r, s, t)`, which is :math:`r, s, t \\ge -1/3`, :math:`r + s + t \\le 0`.
+    The nodes are the corners, in this order.
+    The master coordinates of the nodes are given by ``Geometry.master_coordinates()``,
+    and :meth:`to_master` maps points to them.
     """
 
     label = "TET4"

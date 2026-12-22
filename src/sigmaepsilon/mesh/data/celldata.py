@@ -81,6 +81,12 @@ from ..utils.tri import _pip_tri_bulk_
 from ..utils.knn import k_nearest_neighbours
 from ..utils.space import index_of_closest_point, frames_of_lines, frames_of_surfaces
 from ..utils.numint import Quadrature
+from ..utils.master import (
+    candidate_pairs,
+    inside_master,
+    master_domain,
+    newton_to_master,
+)
 from ..vtkutils import mesh_to_UnstructuredGrid as mesh_to_vtk
 from ..topoarray import TopologyArray
 from ..config import __haspyvista__
@@ -1285,6 +1291,133 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             return i_source, i_target, locations_target
         else:
             raise NotImplementedError
+
+    def to_master(
+        self,
+        x: Union[Iterable, ndarray],
+        frame: Optional[Union[ReferenceFrame, None]] = None,
+        *,
+        tol: float = 1e-8,
+        max_iter: int = 20,
+    ) -> Tuple[ndarray, ndarray]:
+        """
+        Returns the cells that contain some points, and the master coordinates of
+        the points within them.
+
+        The master coordinates are found with Newton's method on the isoparametric
+        map of the cells, so curved and higher order cells are handled exactly. The
+        master cell of each cell type is described in the docstring of its class.
+
+        Parameters
+        ----------
+        x: Iterable or numpy.ndarray
+            The coordinates of the points, of shape (nP, nD), or (nD,) for one point.
+        frame: ReferenceFrame, Optional
+            The frame of the coordinates. Default is None, which means the frame of
+            the point cloud of the block.
+        tol: float, Optional
+            A point is in a cell if its master coordinates are in the master cell
+            within `tol`, and its distance from the cell is at most `tol` times the
+            diagonal of the bounding box of the cell. The latter matters for lines
+            and surfaces in 3d, whose points must lie on them. Default is 1e-8.
+        max_iter: int, Optional
+            The maximum number of Newton iterations. Default is 20.
+
+        Returns
+        -------
+        numpy.ndarray
+            The block-local index of the cell that contains each point, of shape
+            (nP,), and -1 for points outside the block. A point on the boundary of
+            several cells gets the one with the smallest index.
+        numpy.ndarray
+            The master coordinates of the points, of shape (nP, nDM) where nDM is the
+            number of dimensions of the cells, and NaN for points outside the block.
+
+        Notes
+        -----
+        Lines and surfaces in 3d use the Gauss-Newton form of the iteration.
+
+        References
+        ----------
+        .. [1] O. C. Zienkiewicz, R. L. Taylor and J. Z. Zhu, The Finite Element
+           Method: Its Basis and Fundamentals, 7th ed., Butterworth-Heinemann, 2013.
+        .. [2] J. Nocedal and S. J. Wright, Numerical Optimization, 2nd ed.,
+           Springer, 2006, doi:10.1007/978-0-387-40065-5.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PolyData, PointData, grid
+        >>> from sigmaepsilon.mesh.space import CartesianFrame
+        >>> from sigmaepsilon.mesh.cells import H8
+        >>> frame = CartesianFrame(dim=3)
+        >>> coords, topo = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
+        >>> mesh = PolyData(
+        ...     PointData(x=coords, frame=frame),
+        ...     H8(topology=topo, frames=frame),
+        ... )
+        >>> x = np.array([[0.25, 0.25, 0.25], [1.5, 0.5, 0.5], [3.0, 0.0, 0.0]])
+        >>> cells, xm = mesh.celldata.to_master(x)
+        >>> cells.tolist()
+        [0, 1, -1]
+        >>> np.round(xm, 8).tolist()
+        [[-0.5, -0.5, -0.5], [0.0, 0.0, 0.0], [nan, nan, nan]]
+        """
+        x = np.array(x, dtype=float)
+        x = x.reshape(1, -1) if x.ndim == 1 else x
+        if frame is not None:
+            x = PointCloud(x, frame=frame).show(self._frame_of_points_())
+        coords = self.source_coords()
+        if x.ndim != 2 or x.shape[1] != coords.shape[1]:
+            raise ValueError(
+                f"The points need {coords.shape[1]} coordinates, like the points of "
+                f"the block, got an array of shape {x.shape}"
+            )
+
+        G = self.Geometry
+        nDM = G.number_of_spatial_dimensions
+        lcoords = G.master_coordinates()
+        if nDM == 1:
+            shp = lambda xi: G.shape_function_values(xi[:, 0])
+            dshp = lambda xi: G.shape_function_derivatives(xi[:, 0])
+        else:
+            shp, dshp = G.shape_function_values, G.shape_function_derivatives
+
+        nP = len(x)
+        cells = np.full(nP, -1, dtype=int)
+        xm = np.full((nP, nDM), np.nan)
+        topo = self.topology().to_numpy()
+        if nP == 0 or len(topo) == 0:
+            return cells, xm
+        ecoords = coords[topo]
+
+        # the nodes of quadratic cells don't bound their curved edges
+        pad = tol if G.number_of_nodes <= 2**nDM else 0.25
+        i_points, i_cells = candidate_pairs(x, ecoords, pad)
+        if len(i_points) == 0:
+            return cells, xm
+        xi0 = np.tile(np.atleast_1d(G.master_center()), (len(i_points), 1))
+        xi, dist = newton_to_master(
+            x[i_points], ecoords[i_cells], xi0, shp, dshp, max_iter=max_iter
+        )
+        ec = ecoords[i_cells]
+        size = np.linalg.norm(ec.max(axis=1) - ec.min(axis=1), axis=1)
+        A, b = master_domain(lcoords)
+        ok = (dist <= tol * size) & inside_master(
+            np.nan_to_num(xi, nan=np.inf), A, b, tol
+        )
+
+        # pairs are sorted by point, then cell: the first hit has the smallest index
+        i_points, i_cells, xi = i_points[ok], i_cells[ok], xi[ok]
+        found, first = np.unique(i_points, return_index=True)
+        cells[found] = i_cells[first]
+        xm[found] = xi[first]
+        return cells, xm
+
+    def _frame_of_points_(self) -> ReferenceFrame:
+        if self.pointdata is not None:
+            return self.pointdata.frame
+        return self.source_frame()
 
     def centers(self, target: Optional[Union[CartesianFrame, None]] = None) -> ndarray:
         """
