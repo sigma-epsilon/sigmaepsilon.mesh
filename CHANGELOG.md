@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `sigmaepsilon.mesh.data.fields`: `FieldSpec`, the spec of a field (kind, location, master coordinates of the sample points, dtype, component shape), with a JSON round trip, the inference of a spec from a first value and the validation of values against a spec, including uniform values. The data classes use it from 3.7 on.
+
 ## [3.6.1]
 
 ### Added
