@@ -2,8 +2,12 @@
 The exports of point and cell data: to Awkward, pandas and parquet.
 
 The fields are exported under the names of :attr:`FieldHolder.fields
-<sigmaepsilon.mesh.data.holder.FieldHolder.fields>`, the core fields under their
-internal names as before version 3.7.
+<sigmaepsilon.mesh.data.holder.FieldHolder.fields>`: each field is a column under its
+name, the core fields first, then the user fields. Since version 3.7 the core fields
+have their plain names (``"x"``, ``"connectivity"``) instead of the internal names of
+version 3.6 (``"__x"``, ``"_topology"``). Selecting a field by its internal name still
+works until 4.0, with a warning, and :meth:`ExportMixin.from_parquet` reads the files
+of both versions.
 """
 
 from types import NoneType
@@ -26,8 +30,13 @@ class ExportMixin:
     def to_numpy(self, key: str) -> ndarray:
         """
         Returns the field with the specified name as a NumPy array.
+
+        Parameters
+        ----------
+        key: str
+            The name of the field, as in :attr:`fields`.
         """
-        return np.asarray(self._legacy_read(key))
+        return np.asarray(self._read_field(key))
 
     def to_dataframe(self, *args, fields: Iterable[str] | NoneType = None, **kwargs):
         """
@@ -76,7 +85,8 @@ class ExportMixin:
     @classmethod
     def from_parquet(cls, path: str):
         """
-        Reads the data from a parquet file written by :meth:`to_parquet`.
+        Reads the data from a parquet file written by :meth:`to_parquet`, also by
+        version 3.6, whose columns have the internal names of the core fields.
 
         Parameters
         ----------
@@ -112,7 +122,8 @@ class ExportMixin:
 
     def to_akarray(self, *args, fields: Iterable[str] | NoneType = None) -> akArray:
         """
-        Returns the data of the mesh as an Awkward array.
+        Returns the fields as an Awkward array of records, one record per item. The
+        same as :meth:`to_akrecord`.
 
         Parameters
         ----------
@@ -121,12 +132,12 @@ class ExportMixin:
         fields: Iterable[str], Optional
             Valid field names to include in the returned objects.
         """
-        ldb = self.to_list(*args, fields=fields)
-        return ak.from_iter(ldb)
+        return self.to_akrecord(*args, fields=fields)
 
-    def to_akrecord(self, *args, fields: Iterable[str] | NoneType = None) -> akRecord:
+    def to_akrecord(self, *args, fields: Iterable[str] | NoneType = None) -> akArray:
         """
-        Returns the data of the mesh as an Awkward record.
+        Returns the fields as an Awkward array of records, one record per item. Each
+        field is a column built from its array, without going through Python lists.
 
         Parameters
         ----------
@@ -134,8 +145,25 @@ class ExportMixin:
             Positional arguments to specify fields.
         fields: Iterable[str], Optional
             Valid field names to include in the returned objects.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PointData
+        >>> pd = PointData(x=np.zeros((2, 3)), activity=True)
+        >>> pd.to_akrecord().fields
+        ['x', 'activity']
         """
-        return self._record._zip(self._select_fields(*args, fields=fields))
+        columns = self.to_dict(*args, fields=fields)
+        if not columns:
+            return ak.Array(np.empty(len(self)))[:0]
+        return ak.zip(
+            {
+                k: v if isinstance(v, akArray) else ak.from_numpy(v)
+                for k, v in columns.items()
+            },
+            depth_limit=1,
+        )
 
     def to_dict(self, *args, fields: Iterable[str] | NoneType = None) -> dict:
         """
@@ -150,8 +178,14 @@ class ExportMixin:
             A list of keys that might identify data in a database.
             Default is None.
         """
-        record = self._record
-        return {f: record[f] for f in self._select_fields(*args, fields=fields)}
+        result = {}
+        for name in self._select_fields(*args, fields=fields):
+            value = self._export_read(name)
+            if not isinstance(value, akArray):
+                # uniform values are read as broadcast views
+                value = np.ascontiguousarray(value)
+            result[name] = value
+        return result
 
     def _select_fields(
         self, *args, fields: Iterable[str] | NoneType = None
@@ -162,17 +196,9 @@ class ExportMixin:
         """
         selected = [] if fields is None else list(fields)
         selected.extend(args)
-
-        available = self._legacy_fields()
-
         if len(selected) == 0:
-            return available
-
-        for f in selected:
-            if f not in available:
-                raise KeyError(f"Field {f} not found.")
-
-        return selected
+            return self._export_names()
+        return [self._export_key(f) for f in selected]
 
     def to_list(self, *args, fields: Iterable[str] | NoneType = None) -> list:
         """

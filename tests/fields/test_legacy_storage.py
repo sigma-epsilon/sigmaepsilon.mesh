@@ -92,7 +92,7 @@ def test_fields_of_a_subclass(mesh: PolyData):
     assert cells.has_K and cells.K.shape == (2, 24, 24)
     # stored as a user field under its public name
     assert list(cells.data) == ["K"]
-    assert "_K" in cells.fields
+    assert "K" in cells.fields and "_K" in cells._wrapped.fields
     # written again with another shape, as the record allowed
     cells.K = np.ones((2, 3))
     assert cells.K.shape == (2, 3)
@@ -186,7 +186,8 @@ def test_the_attribute_map_of_a_subclass_wins():
 
     assert Element._attr_map_["activity"] == "_activity_"
     assert np.array_equal(cells._wrapped["_activity_"], [False])
-    assert "_activity_" in cells.fields and "_activity" not in cells.fields
+    assert "_activity_" in cells._wrapped.fields
+    assert "_activity" not in cells._wrapped.fields
 
 
 def test_ragged_user_fields(mesh: PolyData):

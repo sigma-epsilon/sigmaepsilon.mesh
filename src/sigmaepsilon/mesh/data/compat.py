@@ -113,7 +113,9 @@ class LegacyRecord:
     Stands in for the Awkward record that held the data of a block before version
     3.7. It has the parts of its API that other packages used: `fields`, reading,
     writing and deleting a field by its internal name, `len`, `in`, and `to_list`.
-    Anything else is answered by an Awkward record built from the fields.
+    Anything else is answered by an Awkward record built from the fields. Reads
+    also take the names of :attr:`FieldHolder.fields`, which are the names of the
+    exports since 3.7.
 
     Parameters
     ----------

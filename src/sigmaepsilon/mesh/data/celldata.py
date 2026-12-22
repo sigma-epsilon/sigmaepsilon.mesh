@@ -502,16 +502,16 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             cells of the mesh. In the latter case, the rows of the block are
             selected using the global indices of its cells.
         key: str, Optional
-            A key used to store the values in the database. This makes you able
-            to use more nodal distribution strategies in one model.
-            If not specified, a default key is used.
+            The name of the field that stores the values, as in :attr:`fields`. This
+            makes you able to use more nodal distribution strategies in one model.
+            If not specified, the values are stored in :attr:`ndf`.
         """
         if len(factors) != len(self):
             factors = factors[self.id]
         if key is None:
             self.ndf = factors
         else:
-            self._legacy_write(key, factors)
+            self._write_field(key, factors)
 
     @property
     def container(self) -> PolyDataT:
@@ -571,7 +571,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         """
         if isinstance(data, str):
             pd = self.source().pointdata
-            nodal_data = np.asarray(pd._legacy_read(data))
+            nodal_data = np.asarray(pd._read_field(data))
         else:
             assert isinstance(  # nosec B101
                 data, ndarray
