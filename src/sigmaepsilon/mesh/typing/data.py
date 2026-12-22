@@ -101,9 +101,10 @@ class CellDataProtocol(Generic[PolyDataT, PointDataT], Protocol):  # pragma: no 
         ...
 
     @property
-    def nodes(self) -> ndarray:
+    def connectivity(self) -> ndarray:
         """
-        Ought to return the topology of the cells as a 2d NumPy integer array.
+        Ought to return the indices of the nodes of the cells as a 2d NumPy integer
+        array.
         """
         ...
 
@@ -120,10 +121,10 @@ class CellDataProtocol(Generic[PolyDataT, PointDataT], Protocol):  # pragma: no 
         ...
 
     @property
-    def has_nodes(self) -> bool:
+    def has_connectivity(self) -> bool:
         """
-        Ought to return `True` if the cells are equipped with nodes,
-        `False` if they are not.
+        Ought to return `True` if the connectivity of the cells is set,
+        `False` if it is not.
         """
         ...
 

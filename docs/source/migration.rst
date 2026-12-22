@@ -187,6 +187,52 @@ The fields a package declares are versioned with the package. Its root module de
 the version, for example ``__schema_version__ = 1`` in ``mypackage/__init__.py``, and
 a class with fields of its own in a package without one can't be created.
 
+Storage of point and cell data
+==============================
+
+*Changed in 3.7.* Point and cell data used to wrap an Awkward record, whose fields had
+internal names (``"__x"``, ``"_topology"``, ...). Each field is a NumPy array now, a
+**core field** declared in the ``Schema`` of the class or a **user field** in
+``data``. The two are kept apart, so a user field can have any name. The old forms
+work until 4.0, with a warning.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``cd.nodes``, ``cd.has_nodes``
+     - ``cd.connectivity``, ``cd.has_connectivity``; ``cd.topology()`` is unchanged
+   * - ``L2(topology=..., areas=a)``
+     - ``L2(topology=..., A=a)``
+   * - ``pd["temperature"].to_numpy()``
+     - ``pd["temperature"]``, which is a NumPy array
+   * - ``pd.db["temperature"] = values``, ``pd.temperature`` to read it
+     - ``pd["temperature"] = values``, or ``pd.data["temperature"] = values``, and
+       ``pd.data["temperature"]`` to read it
+   * - ``pd["x"]``, ``pd["__x"]``, ``cd["_topology"]``
+     - ``pd.x``, ``cd.connectivity``
+   * - ``cd._wrapped[key]``, ``cd.db``, ``cd._dbkey_nodes_``, ``PointData._dbkey_x_``
+     - ``cd.core`` and ``cd.data``, and the properties of the core fields
+   * - ``pd.temperature = values``, which stored no data
+     - ``pd.data["temperature"] = values``
+   * - attributes of the Awkward record, such as ``cd.layout``
+     - ``cd.to_ak()``
+
+Some behaviour changed with the storage:
+
+- Every write is validated against the spec of the field. The first write of a user
+  field fixes its spec, its dtype and the shape of its values, and casts must be safe:
+  writing floats to the boolean ``activity`` raises ``TypeError``. Until 4.0,
+  ``pd[key] = value`` still replaces a user field with a value that doesn't fit it,
+  with a ``FutureWarning``; delete the field first to give it another spec.
+- A single value stands in for every item, for example ``Q4(topology=..., t=0.5)``
+  stores the thickness once. Reading it returns a read-only array.
+- Writing the internal name of a core field, such as ``cd["_id"] = ...``, raises
+  ``ValueError`` instead of overwriting the global indices.
+- Fields hold regular arrays. A ragged user field works until 4.0 with a
+  ``FutureWarning``, and reads as an Awkward array.
+
 
 Labels
 ======

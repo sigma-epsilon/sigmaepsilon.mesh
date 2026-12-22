@@ -12,10 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sigmaepsilon.mesh.data.fields`: `FieldSpec`, the spec of a field (kind, location, master coordinates of the sample points, dtype, component shape), with a JSON round trip, the inference of a spec from a first value and the validation of values against a spec, including uniform values. The data classes use it from 3.7 on.
 - `FieldStore`, the storage of the fields of point and cell data, with the views `CoreFields` and `UserFields` and their common access API `Fields`: reads return arrays that share memory with the storage, uniform values are expanded on read as read-only views, and every write is validated against the spec of the field.
 - `sigmaepsilon.mesh.data.schema`: a data class declares its core fields in a nested `Schema`, which `DataMeta` merges with the schemas of the bases and replaces with a subclass of `Schema` (`fields()`, `spec()`, `owner()`, `to_json()`). Reusing the name of an inherited field, combining two fields with the same name or hiding an attribute of the class raises `TypeError`. Each field records its owner, the class and the package that declares it, with the schema version of the package (`__schema_version__`, 1 for `sigmaepsilon.mesh`). Every declared field gets a property.
+- `PointData` and `CellData` store their fields in a `FieldStore`: the core fields of their `Schema` (`x`, `activity` and `id` of points; `connectivity`, `activity`, `id` and `ndf` of cells; `A` of 1d cells; `t` of 2d cells) through `core` and their properties, and the user fields through `data`, a mutable mapping with no naming rules. `pd["name"]` is a shortcut for `pd.data["name"]`. The constructors take the core fields by name, and a single value stands in for every item.
+- `CellData.connectivity` and `CellData.has_connectivity`.
+
+### Changed
+
+- Fields are NumPy arrays, validated on every write. Reads by name return NumPy arrays, which still have a `to_numpy` method until 4.0.
+- Writing the internal name of a core field (`cd["_id"] = ...`) raises `ValueError` instead of overwriting the field, and a user field can have the name of a core field.
+- When the blocks of a mesh are merged, a block without `activity` counts as active.
 
 ### Deprecated
 
 - `_attr_map_` on data classes, in favour of a nested `Schema`. A class of another package that declares it warns; it is removed in 4.0.
+- `CellData.nodes` and `CellData.has_nodes`, use `connectivity` and `has_connectivity`; the `areas` keyword of the cells, use `A`.
+- The storage API of 3.6: `_wrapped`, `db`, the `_dbkey_*` class attributes, reads by internal name (`pd["__x"]`), `to_numpy()` on field values and positional indexing of data classes (`DeprecationWarning`); reading user fields as attributes, the attributes of the Awkward record, setting attributes that store no data, and ragged user fields (`FutureWarning`). All of them are removed in 4.0.
+- `AkWrapper`, the base class of the data classes, has no storage of its own anymore; creating one warns.
 
 ## [3.6.1]
 

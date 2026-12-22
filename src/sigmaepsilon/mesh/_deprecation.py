@@ -17,6 +17,8 @@ __all__ = [
     "deprecated_names",
     "renamed_keyword",
     "DeprecatedClassAttribute",
+    "RenamedProperty",
+    "warn_change",
 ]
 
 MIGRATION_GUIDE = "https://sigmaepsilonmesh.readthedocs.io/en/latest/migration.html"
@@ -44,6 +46,27 @@ def warn_deprecated(old: str, new: str | NoneType = None, *, stacklevel: int = 2
         f"See {MIGRATION_GUIDE}.",
         DeprecationWarning,
         stacklevel=stacklevel + 1,
+    )
+
+
+def warn_change(
+    message: str, category: type[Warning] = FutureWarning, *, stacklevel: int = 2
+):
+    """
+    Warns about a use that keeps working in 3.x but changes or raises in 4.0.
+
+    Parameters
+    ----------
+    message: str
+        What changes and what to do instead, without a closing full stop.
+    category: type[Warning], Optional
+        `FutureWarning` for changes of behaviour, `DeprecationWarning` for old forms
+        of the same behaviour. Default is `FutureWarning`.
+    stacklevel: int, Optional
+        The same as for :func:`warn_deprecated`. Default is 2.
+    """
+    warnings.warn(
+        f"{message}. See {MIGRATION_GUIDE}.", category, stacklevel=stacklevel + 1
     )
 
 
@@ -139,3 +162,39 @@ class DeprecatedClassAttribute:
         for name in self.new.split("."):
             value = getattr(value, name)
         return value
+
+
+class RenamedProperty:
+    """
+    A renamed attribute of instances. Reading and assigning it warn, and use the new
+    attribute.
+
+    Parameters
+    ----------
+    new: str
+        The name of the new attribute.
+    """
+
+    def __init__(self, new: str):
+        self.new = new
+
+    def __set_name__(self, owner: type, name: str) -> NoneType:
+        self.owner = owner.__name__
+        self.name = name
+
+    def __get__(self, instance: Any, owner: type) -> Any:
+        if instance is None:
+            return self
+        warn_deprecated(f"{self.owner}.{self.name}", f"{self.owner}.{self.new}")
+        return getattr(instance, self.new)
+
+    def __set__(self, instance: Any, value: Any) -> NoneType:
+        # an assignment can pass through the `__setattr__` of the class first
+        stacklevel = 2
+        frame = sys._getframe(1)
+        while frame.f_back is not None and frame.f_code.co_name == "__setattr__":
+            frame = frame.f_back
+            stacklevel += 1
+        old, new = f"{self.owner}.{self.name}", f"{self.owner}.{self.new}"
+        warn_deprecated(old, new, stacklevel=stacklevel)
+        setattr(instance, self.new, value)

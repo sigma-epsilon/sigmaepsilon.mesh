@@ -1,51 +1,57 @@
 """
 Section 2.1 of the data model proposal: internal and user field names can clash.
 
-These tests pin today's behaviour. P3 (core fields and user fields) changes it.
+P3.4 keeps the core fields and the user fields apart, so they can't clash. The
+internal names remain in `fields` and in the exports until P3.6.
 """
 
 import numpy as np
 import pytest
 
 from sigmaepsilon.mesh import PolyData
-from sigmaepsilon.mesh.data.celldata import CellData
+from sigmaepsilon.mesh.cells import T3
 
 pytestmark = pytest.mark.audit("2.1")
 
 
 def test_point_and_cell_data_use_different_prefixes(mixed_mesh: PolyData):
-    assert mixed_mesh.pointdata.db.fields == ["__x", "__id"]
+    assert mixed_mesh.pointdata.fields == ["__x", "__id"]
     assert mixed_mesh["Solids"].celldata.fields == ["_topology", "_frames", "_id"]
 
 
-def test_writing_an_internal_name_overwrites_the_global_ids(mixed_mesh: PolyData):
+def test_writing_an_internal_name_is_rejected(mixed_mesh: PolyData):
     db = mixed_mesh["Solids"].celldata
     assert np.all(db.id == [0, 1])
 
-    db["_id"] = np.zeros(2, dtype=int)
+    with pytest.raises(ValueError, match="internal name of the core field 'id'"):
+        db["_id"] = np.zeros(2, dtype=int)
 
-    assert np.all(db.id == [0, 0])
+    assert np.all(db.id == [0, 1])
 
 
-def test_read_by_key_is_mapped_but_write_by_key_is_not(mixed_mesh: PolyData):
+def test_user_field_can_have_the_name_of_a_core_field(mixed_mesh: PolyData):
     db = mixed_mesh["Solids"].celldata
-    topology = db.nodes
+    topology = db.connectivity.copy()
     users_array = np.full((2, 8), 99)
 
     db["nodes"] = users_array
+    db.data["id"] = np.array([100, 101])
 
     assert "nodes" in db.fields
-    assert np.all(db["nodes"].to_numpy() == topology)
+    assert np.all(db["nodes"] == users_array)
+    assert np.all(db.connectivity == topology)
+    assert np.all(db.data["id"] == [100, 101]) and np.all(db.id == [0, 1])
+    assert list(db.data) == ["nodes", "id"]
 
 
-def test_fields_argument_remaps_public_names_onto_internal_fields():
+def test_fields_argument_maps_public_names_onto_core_fields():
     topology = np.array([[0, 1, 2], [1, 2, 3]])
-    cd = CellData(
+    cd = T3(
         topology=topology,
         fields={"t": np.array([5.0, 6.0]), "id": np.array([7, 8])},
     )
 
-    assert "t" not in cd.fields and "id" not in cd.fields
+    assert "t" not in cd.data and "id" not in cd.data
     assert np.all(cd.t == [5.0, 6.0])
     assert np.all(cd.id == [7, 8])
 
