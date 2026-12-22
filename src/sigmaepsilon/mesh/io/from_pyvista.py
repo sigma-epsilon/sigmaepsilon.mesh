@@ -11,7 +11,7 @@ if not __haspyvista__:  # pragma: no cover
 
 else:
     import pyvista as pv
-    from typing import Union
+    from typing import Optional, Union
 
     from ..data import PolyData, PointData, CellData
     from ..space import CartesianFrame
@@ -21,11 +21,22 @@ else:
 
     pyVistaLike = Union[pv.PolyData, pv.PointGrid, pv.UnstructuredGrid]
 
-    def from_pv(pvobj: pyVistaLike) -> PolyData:
+    def from_pv(
+        pvobj: pyVistaLike, celltypes: Optional[dict[int, type[CellData]]] = None
+    ) -> PolyData:
         """
         Returns a :class:`~sigmaepsilon.mesh.polydata.PolyData` instance from
         a :class:`pyvista.PolyData` or a :class:`pyvista.UnstructuredGrid`
         instance.
+
+        Parameters
+        ----------
+        pvobj: :class:`pyvista.PolyData` or :class:`pyvista.UnstructuredGrid`
+            The object to import.
+        celltypes: dict[int, type], Optional
+            The classes to use for the cells, by VTK cell type id (for example
+            ``{5: MyT3}``). The other cells get the cell types of
+            `sigmaepsilon.mesh`. Default is None.
 
         .. note::
             See https://github.com/pyvista/pyvista for more examples with
@@ -47,7 +58,7 @@ else:
         else:
             try:
                 ugrid = pvobj.cast_to_unstructured_grid()
-                return from_pv(ugrid)
+                return from_pv(ugrid, celltypes)
             except Exception:
                 raise TypeError(f"Can't import from type {type(pvobj)}.")
 
@@ -55,9 +66,11 @@ else:
         pd = PointData(x=coords, frame=GlobalFrame)
         polydata = PolyData(pd)
 
+        celltypes = {**vtk_to_celltype, **(celltypes or {})}
+
         for vtkid, vtktopo in cells_dict.items():
-            if vtkid in vtk_to_celltype:
-                celltype: CellData = vtk_to_celltype[vtkid]
+            if vtkid in celltypes:
+                celltype: CellData = celltypes[vtkid]
 
                 NDIM = celltype.Geometry.number_of_spatial_dimensions
                 if NDIM == 1:

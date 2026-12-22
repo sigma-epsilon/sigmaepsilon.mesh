@@ -65,6 +65,32 @@ jobs:
           name: Store test results
           path: test-results
 
+  run_notebooks:
+    executor: executor-python-312
+    steps:
+      - checkout
+      - run:
+          name: Refresh packages
+          command: sudo apt-get update
+      - run:
+          name: Install xvfb for offline rendering
+          command: sudo apt-get install libgl1-mesa-glx xvfb
+      - run:
+          name: Install uv
+          command: pip install uv
+      - run:
+          name: Install project
+          command: uv sync --locked --no-default-groups --group test --python 3.12
+      - run:
+          name: Run the notebooks of the documentation
+          command: xvfb-run -a uv run --no-sync pytest tests/test_docs_notebooks.py -m notebooks -n 4 -rs --reruns 1 --only-rerun RenderWindowUnavailable --junitxml=test-results/notebooks.xml
+          environment:
+            NUMBA_NUM_THREADS: "1"
+            OMP_NUM_THREADS: "1"
+      - store_test_results:
+          name: Store test results
+          path: test-results
+
   deploy_to_pypi:
     executor: my-executor
     parameters:
@@ -116,6 +142,12 @@ workflows:
               ignore:
                 - /^planning\/.*/
 
+      - run_notebooks:
+          filters:
+            branches:
+              ignore:
+                - /^planning\/.*/
+
       - deploy_to_pypi:
           name: Deploy to TestPyPI
           test: true
@@ -124,6 +156,7 @@ workflows:
           requires:
             - run_tests
             - run_tests_lowest
+            - run_notebooks
           filters:
             branches:
               only:
@@ -137,6 +170,7 @@ workflows:
           requires:
             - run_tests
             - run_tests_lowest
+            - run_notebooks
           filters:
             branches:
               only:

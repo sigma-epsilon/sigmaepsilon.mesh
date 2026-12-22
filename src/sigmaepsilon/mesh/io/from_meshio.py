@@ -1,4 +1,5 @@
 import warnings
+from typing import Optional
 
 import numpy as np
 from meshio import Mesh as MeshioMesh
@@ -14,9 +15,20 @@ from ..utils.space import frames_of_surfaces, frames_of_lines
 __all__ = ["from_meshio"]
 
 
-def from_meshio(mesh: MeshioMesh) -> PolyData:
+def from_meshio(
+    mesh: MeshioMesh, celltypes: Optional[dict[str, type[CellData]]] = None
+) -> PolyData:
     """
     Returns a :class:`~sigmaepsilon.mesh.polydata.PolyData` instance from a :class:`meshio.Mesh` instance.
+
+    Parameters
+    ----------
+    mesh: :class:`meshio.Mesh`
+        The mesh to import.
+    celltypes: dict[str, type], Optional
+        The classes to use for the cells, by the type names of meshio (for example
+        ``{"triangle": MyT3}``). The other cells get the cell types of
+        `sigmaepsilon.mesh`. Default is None.
 
     .. note::
         See https://github.com/nschloe/meshio for formats supported by
@@ -29,10 +41,12 @@ def from_meshio(mesh: MeshioMesh) -> PolyData:
     pd = PointData(x=coords, frame=GlobalFrame)
     polydata = PolyData(pd)
 
+    celltypes = {**meshio_to_celltype, **(celltypes or {})}
+
     for cb in mesh.cells:
         cd = None
         cbtype = cb.type
-        celltype: CellData = meshio_to_celltype.get(cbtype, None)
+        celltype: CellData = celltypes.get(cbtype, None)
         if celltype:
             topo = np.array(cb.data, dtype=int)
 
