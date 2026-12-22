@@ -3,6 +3,11 @@ from importlib.metadata import metadata
 
 from sigmaepsilon.core.config import namespace_package_name
 
+# The version of the core fields declared by this package, see
+# `sigmaepsilon.mesh.data.schema`. Raised when a stored field is renamed, changes
+# type or changes meaning, together with a migration.
+__schema_version__ = 1
+
 from .space import PointCloud, CartesianFrame
 from .data import PolyData, PointData, LineData, TriMesh
 from .data import LineData as PolyData1d

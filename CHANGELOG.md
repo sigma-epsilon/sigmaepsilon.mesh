@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `sigmaepsilon.mesh.data.fields`: `FieldSpec`, the spec of a field (kind, location, master coordinates of the sample points, dtype, component shape), with a JSON round trip, the inference of a spec from a first value and the validation of values against a spec, including uniform values. The data classes use it from 3.7 on.
 - `FieldStore`, the storage of the fields of point and cell data, with the views `CoreFields` and `UserFields` and their common access API `Fields`: reads return arrays that share memory with the storage, uniform values are expanded on read as read-only views, and every write is validated against the spec of the field.
+- `sigmaepsilon.mesh.data.schema`: a data class declares its core fields in a nested `Schema`, which `DataMeta` merges with the schemas of the bases and replaces with a subclass of `Schema` (`fields()`, `spec()`, `owner()`, `to_json()`). Reusing the name of an inherited field, combining two fields with the same name or hiding an attribute of the class raises `TypeError`. Each field records its owner, the class and the package that declares it, with the schema version of the package (`__schema_version__`, 1 for `sigmaepsilon.mesh`). Every declared field gets a property.
+
+### Deprecated
+
+- `_attr_map_` on data classes, in favour of a nested `Schema`. A class of another package that declares it warns; it is removed in 4.0.
 
 ## [3.6.1]
 
