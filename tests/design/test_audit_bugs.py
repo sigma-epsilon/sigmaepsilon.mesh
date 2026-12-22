@@ -21,7 +21,7 @@ def test_set_nodal_distribution_factors(mixed_mesh: PolyData):
 
     cd.set_nodal_distribution_factors(factors)
 
-    assert np.allclose(cd.ndf.to_numpy(), factors)
+    assert np.allclose(cd.ndf, factors)
 
 
 def test_set_nodal_distribution_factors_of_all_cells(mixed_mesh: PolyData):
@@ -31,7 +31,7 @@ def test_set_nodal_distribution_factors_of_all_cells(mixed_mesh: PolyData):
 
     cd.set_nodal_distribution_factors(factors)
 
-    assert np.allclose(cd.ndf.to_numpy(), factors[2:9])
+    assert np.allclose(cd.ndf, factors[2:9])
 
 
 @pytest.mark.parametrize("method", ["to_dict", "to_list"])

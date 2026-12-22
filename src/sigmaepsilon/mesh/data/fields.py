@@ -413,16 +413,30 @@ class FieldStore:
         and every expanded read, so it always reflects the current number of items.
     core: Mapping[str, FieldSpec], Optional
         The specs of the core fields, by name. Default is no core fields.
+    primary: str, Optional
+        The core field whose first write fixes the number of items, such as the
+        coordinates of points. Without one, the first write of a value with one entry
+        per item fixes it. Default is None.
+
+    Attributes
+    ----------
+    n_items: int or None
+        The number of items, None until it is fixed by a write. The host should
+        report it.
     """
 
-    __slots__ = ("_host", "_declared", "_values", "_specs")
+    __slots__ = ("_host", "_declared", "_values", "_specs", "_primary", "n_items")
 
     def __init__(
         self,
         host: Callable[[], FieldHost],
         core: Mapping[str, FieldSpec] | None = None,
+        *,
+        primary: str | None = None,
     ):
         self._host = host
+        self._primary = primary
+        self.n_items: int | None = None
         self._declared: dict[str, FieldSpec] = dict(core or {})
         # keyed by (core, name): core fields and user fields are separate namespaces
         self._values: dict[tuple[bool, str], ndarray] = {}
@@ -465,6 +479,11 @@ class FieldStore:
             return self._declared[name]
         raise KeyError(name)
 
+    def keys(self) -> list[tuple[bool, str]]:
+        """The fields that have a value, as ``(core, name)`` pairs, in order of their
+        first write."""
+        return list(self._values)
+
     def names(self, core: bool) -> list[str]:
         """The names of the core or the user fields that have a value."""
         return [n for c, n in self._values if c == core]
@@ -484,6 +503,8 @@ class FieldStore:
         of a core field, `spec` or the inferred spec of a user field, completed by the
         value. Later writes are validated against it.
         """
+        if self.n_items is None:
+            self._fix_items(name, value, core)
         host = self.host
         key = (core, name)
         current = self._specs.get(key)
@@ -499,6 +520,15 @@ class FieldStore:
         array, _ = validate_value(value, current, host)
         self._values[key] = array
         self._specs[key] = current
+
+    def _fix_items(self, name: str, value: Any, core: bool) -> None:
+        if self._primary is not None and not (core and name == self._primary):
+            return  # only uniform values fit until the primary field is set
+        if isinstance(value, (TensorLike, FrameLike)):
+            return  # rejected by the validation
+        shape = np.shape(value)
+        if len(shape) > 0:
+            self.n_items = shape[0]
 
     @staticmethod
     def _first_spec(value, host, spec, location, at) -> FieldSpec:
@@ -548,12 +578,32 @@ class FieldStore:
         del self._values[(core, name)]
         del self._specs[(core, name)]
 
+    def copy(self, host: Callable[[], FieldHost] | None = None) -> "FieldStore":
+        """
+        Returns a shallow copy: the fields of the copy can be set and removed
+        independently, but their values are the same arrays.
+        """
+        host = self._host if host is None else host
+        result = FieldStore(host, self._declared, primary=self._primary)
+        result.n_items = self.n_items
+        result._values = dict(self._values)
+        result._specs = dict(self._specs)
+        return result
+
     def __getstate__(self) -> dict:
         # the host is a callable of the holder, it is set again by the holder
-        return {"core": self._declared, "values": self._values, "specs": self._specs}
+        return {
+            "core": self._declared,
+            "values": self._values,
+            "specs": self._specs,
+            "primary": self._primary,
+            "n_items": self.n_items,
+        }
 
     def __setstate__(self, state: dict) -> None:
         self._host = None
+        self._primary = state["primary"]
+        self.n_items = state["n_items"]
         self._declared = state["core"]
         self._values = state["values"]
         self._specs = state["specs"]

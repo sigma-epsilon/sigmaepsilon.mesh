@@ -121,7 +121,7 @@ class TestScenario3(unittest.TestCase):
         # --------------- DATA FROM POINTS TO CELLS ---------------------
 
         scalars_on_points = 100 * np.random.rand(len(coords))
-        mesh.pointdata.db["scalars"] = scalars_on_points
+        mesh.pointdata["scalars"] = scalars_on_points
 
         hex_data = mesh["hex"].celldata.pull("scalars")
         # print(hex_data.shape)

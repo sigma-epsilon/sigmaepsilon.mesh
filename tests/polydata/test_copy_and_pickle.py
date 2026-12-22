@@ -57,7 +57,7 @@ def mesh() -> PolyData:
     solids["density"] = np.array([1.0, 2.0])
     mesh["parts", "solids"] = PolyData(solids)
 
-    beams = L2(topology=np.array([[0, 4], [4, 8], [2, 6]]), areas=np.array([1.0, 2.0, 3.0]))
+    beams = L2(topology=np.array([[0, 4], [4, 8], [2, 6]]), A=np.array([1.0, 2.0, 3.0]))
     mesh["parts", "beams"] = LineData(beams)
     mesh["parts", "beams"].config[KEY]["color"] = "red"
 
@@ -71,10 +71,11 @@ def mesh() -> PolyData:
 
 
 def assert_same_fields(a, b):
-    # older versions of Awkward move a field to the end when it is set again
-    assert sorted(a.fields) == sorted(b.fields)
+    assert list(a.core) == list(b.core)
+    assert list(a.data) == list(b.data)
+    assert a.fields == b.fields
     for field in a.fields:
-        x, y = a[field].to_numpy(), b[field].to_numpy()
+        x, y = a.to_numpy(field), b.to_numpy(field)
         # fields filled up by `to_standard_form` have NaN values
         assert np.array_equal(x, y, equal_nan=x.dtype.kind == "f")
 
@@ -94,7 +95,7 @@ def assert_same_mesh(a: PolyData, b: PolyData):
         assert (x.pointdata is None) == (y.pointdata is None)
         if x.pointdata is not None:
             assert type(x.pointdata) is type(y.pointdata)
-            assert_same_fields(x.pointdata.db, y.pointdata.db)
+            assert_same_fields(x.pointdata, y.pointdata)
             assert type(x.pointdata.frame) is type(y.pointdata.frame)
             assert np.array_equal(x.pointdata.frame.axes, y.pointdata.frame.axes)
             assert np.array_equal(x.pointdata.frame.origo, y.pointdata.frame.origo)
@@ -142,8 +143,8 @@ def test_copy_is_independent(mesh: PolyData, round_trip):
     assert not np.allclose(result.pointdata.x, x)
     assert np.array_equal(mesh.pointdata.x, x)
     assert np.array_equal(mesh.pointdata.frame.axes, axes)
-    assert np.array_equal(mesh.pointdata["temperature"].to_numpy(), np.arange(12))
-    assert np.array_equal(mesh["parts", "solids"].celldata["density"].to_numpy(), [1, 2])
+    assert np.array_equal(mesh.pointdata["temperature"], np.arange(12))
+    assert np.array_equal(mesh["parts", "solids"].celldata["density"], [1, 2])
     assert mesh["parts"]["material"] == {"name": "steel"}
     assert mesh["parts", "beams"].config[KEY]["color"] == "red"
     assert "plate" in mesh
@@ -215,7 +216,7 @@ def test_point_data(mesh: PolyData, round_trip):
 
     assert type(result) is PointData
     assert result.container is None
-    assert_same_fields(mesh.pointdata.db, result.db)
+    assert_same_fields(mesh.pointdata, result)
     assert np.array_equal(result.frame.axes, mesh.pointdata.frame.axes)
     assert np.array_equal(result.frame.origo, [1.0, 2.0, 3.0])
 
@@ -238,16 +239,20 @@ def test_cells(mesh: PolyData, round_trip):
 
 
 def test_wrapper(round_trip):
-    wrapper = AkWrapper(fields={"a": np.arange(3)})
+    with pytest.warns(DeprecationWarning, match="AkWrapper"):
+        wrapper = AkWrapper(fields={"a": np.arange(3)})
 
     assert type(round_trip(wrapper)) is AkWrapper
-    assert_same_fields(wrapper.db, round_trip(wrapper).db)
+    assert_same_fields(wrapper, round_trip(wrapper))
 
 
 def test_additional_attributes(mesh: PolyData, round_trip):
     mesh.note = ["a"]
-    mesh.pointdata.note = ["b"]
-    mesh["plate"].celldata.note = ["c"]
+    # attributes that store no data warn, and raise from 4.0
+    with pytest.warns(FutureWarning, match="undeclared attribute"):
+        mesh.pointdata.note = ["b"]
+    with pytest.warns(FutureWarning, match="undeclared attribute"):
+        mesh["plate"].celldata.note = ["c"]
     result = round_trip(mesh)
 
     assert result.note == ["a"] and result.note is not mesh.note

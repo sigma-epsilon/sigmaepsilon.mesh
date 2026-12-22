@@ -120,7 +120,8 @@ _PACKAGE_DIR = Path(__file__).resolve().parents[1]
 
 
 def _is_internal(cls: type) -> bool:
-    # the classes of this package still declare attribute maps until P3.4
+    # the classes of this package keep their attribute maps, the internal names of
+    # their fields until 3.6, for the compatibility layer of `compat`
     module = sys.modules.get(cls.__module__)
     path = getattr(module, "__file__", None)
     return path is not None and _PACKAGE_DIR in Path(path).resolve().parents

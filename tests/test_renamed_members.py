@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from sigmaepsilon.mesh import PointCloud, PointData, PolyData
-from sigmaepsilon.mesh.cells import H8, Q4
+from sigmaepsilon.mesh.cells import H8, L2, Q4
 from sigmaepsilon.mesh.data import CellData, CellData2d, CellData3d
 from sigmaepsilon.mesh.data.meta import DataMeta
 
@@ -41,7 +41,12 @@ def test_keywords_of_the_data_classes():
     with pytest.warns(DeprecationWarning) as record:
         cd = Q4(topo=TOPOLOGY)
     assert single_warning(record, "Q4(topo=...)", "Q4(topology=...)")
-    assert np.array_equal(cd.nodes, TOPOLOGY)
+    assert np.array_equal(cd.connectivity, TOPOLOGY)
+
+    with pytest.warns(DeprecationWarning) as record:
+        cd = L2(topology=TOPOLOGY[:, :2], areas=2.0)
+    assert single_warning(record, "L2(areas=...)", "L2(A=...)")
+    assert np.array_equal(cd.A, [2.0])
 
 
 def test_keywords_of_the_mesh():
@@ -63,6 +68,8 @@ def test_both_names_of_a_keyword():
         PointData(x=X, coords=X)
     with pytest.raises(TypeError, match="Use 'topology' only"):
         Q4(topology=TOPOLOGY, topo=TOPOLOGY)
+    with pytest.raises(TypeError, match="Use 'A' only"):
+        L2(topology=TOPOLOGY[:, :2], A=1.0, areas=1.0)
 
 
 def test_the_warning_points_at_the_caller_of_a_subclass():
@@ -100,11 +107,18 @@ def test_properties(mesh: PolyData):
         (mesh, "cd", cells),
         (cells, "pd", cells.pointdata),
         (cells, "db", cells),
+        (cells, "nodes", cells.connectivity),
+        (cells, "has_nodes", True),
     ):
         with pytest.warns(DeprecationWarning) as record:
             value = getattr(owner, old)
         assert single_warning(record, f".{old}`")
         assert value is expected
+
+    with pytest.warns(DeprecationWarning) as record:
+        cells.nodes = TOPOLOGY[:, ::-1]
+    assert single_warning(record, "CellData.nodes`", "CellData.connectivity`")
+    assert np.array_equal(cells.connectivity, TOPOLOGY[:, ::-1])
 
 
 def test_nested_data_is_the_block_itself(mesh: PolyData):
@@ -112,7 +126,7 @@ def test_nested_data_is_the_block_itself(mesh: PolyData):
         mesh.celldata.db["load"] = np.array([3.0])
         assert "_topology" in mesh.celldata.db.db.fields
 
-    assert mesh.celldata["load"].to_numpy() == [3.0]
+    assert mesh.celldata["load"] == [3.0]
 
 
 def test_setting_the_data(mesh: PolyData):
@@ -121,7 +135,7 @@ def test_setting_the_data(mesh: PolyData):
     with pytest.warns(DeprecationWarning):
         mesh.celldata.db = other
 
-    assert np.array_equal(mesh.celldata.nodes, other.nodes)
+    assert np.array_equal(mesh.celldata.connectivity, other.connectivity)
 
 
 # ----------------------------------------------------------- class attributes
@@ -178,12 +192,15 @@ def test_setters_of_a_cell_block_reach_the_data(mesh: PolyData):
 
 
 def test_shallow_copy_shares_the_data(mesh: PolyData):
-    mesh.celldata.note = "a"
+    mesh.celldata._note = "a"
     result = mesh.celldata.__copy__()
 
-    assert type(result) is Q4 and result.note == "a"
+    assert type(result) is Q4 and result._note == "a"
     assert result.container is None and mesh.celldata.container is mesh
-    assert result._wrapped is mesh.celldata._wrapped
+    assert result.connectivity is mesh.celldata.connectivity
+    # the fields are set independently
+    result.t = 2.0
+    assert not mesh.celldata.has_thickness
 
 
 def test_dimension_of_the_geometry_is_checked():
@@ -195,6 +212,10 @@ def test_dimension_of_the_geometry_is_checked():
             Geometry = H8.Geometry
 
 
+@pytest.mark.filterwarnings(
+    r"ignore:`Data._wrapped` is deprecated:DeprecationWarning",
+    r"ignore:Calling `to_numpy\(\)`:DeprecationWarning",
+)
 class TestTwoLayerCells:
     """What `solid.fem` did before it was ported to the merged classes."""
 
