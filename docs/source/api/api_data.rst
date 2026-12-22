@@ -19,4 +19,4 @@ Fields
 The specs of the fields of point and cell data, and the validation of their values.
 
 .. automodule:: sigmaepsilon.mesh.data.fields
-    :members: FieldSpec, FieldHost, infer_spec, complete_spec, validate_value, item_shape
+    :members: FieldSpec, FieldHost, infer_spec, complete_spec, validate_value, item_shape, FieldStore, Fields, CoreFields, UserFields
