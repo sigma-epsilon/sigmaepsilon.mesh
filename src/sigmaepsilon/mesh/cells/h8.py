@@ -26,6 +26,14 @@ class H8(CellData3d):
         |  |      |  |
         4--5      0--1
 
+    Master cell
+    -----------
+    The master cell is the cube :math:`[-1, 1]^3` of the coordinates :math:`(r, s,
+    t)`. Nodes 0 to 3 are the corners of the bottom face :math:`t = -1`,
+    counterclockwise from :math:`(-1, -1, -1)`, and nodes 4 to 7 the corners above
+    them on the top face :math:`t = 1`.
+    The master coordinates of the nodes are given by ``Geometry.master_coordinates()``,
+    and :meth:`to_master` maps points to them.
     """
 
     label = "H8"

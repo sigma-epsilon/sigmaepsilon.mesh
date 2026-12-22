@@ -20,6 +20,18 @@ from ..utils.topology import Q4_to_T3
 class Q4(CellData2d):
     """
     Class for 4-noded bilinear quadrilaterals.
+
+    Master cell
+    -----------
+    The master cell is the square :math:`[-1, 1]^2` of the coordinates :math:`(r,
+    s)`. The nodes are the corners, counterclockwise from :math:`(-1, -1)`.
+    The master coordinates of the nodes are given by ``Geometry.master_coordinates()``,
+    and :meth:`to_master` maps points to them.
+
+    >>> import numpy as np
+    >>> from sigmaepsilon.mesh.cells import Q4
+    >>> np.round(Q4.Geometry.master_coordinates(), 3).tolist()
+    [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]
     """
 
     label = "Q4"

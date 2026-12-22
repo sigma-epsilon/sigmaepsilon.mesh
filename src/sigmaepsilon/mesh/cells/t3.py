@@ -20,6 +20,20 @@ class T3(CellData2d):
     """
     Class for 3-noded triangles.
 
+    Master cell
+    -----------
+    The master cell is the triangle with the corners (-1/3, -1/3), (2/3, -1/3) and
+    (-1/3, 2/3), which is :math:`r \\ge -1/3`, :math:`s \\ge -1/3`, :math:`r + s
+    \\le 1/3`, with its centroid at the origin. The nodes are the corners,
+    counterclockwise.
+    The master coordinates of the nodes are given by ``Geometry.master_coordinates()``,
+    and :meth:`to_master` maps points to them.
+
+    >>> import numpy as np
+    >>> from sigmaepsilon.mesh.cells import T3
+    >>> np.round(T3.Geometry.master_coordinates(), 3).tolist()
+    [[-0.333, -0.333], [0.667, -0.333], [-0.333, 0.667]]
+
     Example
     -------
     >>> from sigmaepsilon.mesh import TriMesh, CartesianFrame, PointData, triangulate

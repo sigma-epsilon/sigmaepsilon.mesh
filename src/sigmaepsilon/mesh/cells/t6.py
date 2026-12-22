@@ -21,6 +21,16 @@ class T6(CellData2d):
     """
     Class for 6-noded triangles.
 
+    Master cell
+    -----------
+    The master cell is the triangle with the corners (-1/3, -1/3), (2/3, -1/3) and
+    (-1/3, 2/3), which is :math:`r \\ge -1/3`, :math:`s \\ge -1/3`, :math:`r + s
+    \\le 1/3`, with its centroid at the origin, as for :class:`T3`. Nodes 0 to 2 are
+    the corners, counterclockwise, and nodes 3, 4 and 5 are the midpoints of the
+    edges 0-1, 1-2 and 2-0.
+    The master coordinates of the nodes are given by ``Geometry.master_coordinates()``,
+    and :meth:`to_master` maps points to them.
+
     Example
     -------
     >>> from sigmaepsilon.mesh import TriMesh, CartesianFrame, PointData, triangulate

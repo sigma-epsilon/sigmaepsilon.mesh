@@ -17,6 +17,18 @@ __all__ = ["L2"]
 class L2(CellData1d):
     """
     Class for 2-node line segments.
+
+    Master cell
+    -----------
+    The master cell is the interval :math:`[-1, 1]` of the coordinate :math:`r`.
+    Node 0 is at -1 and node 1 at 1.
+    The master coordinates of the nodes are given by ``Geometry.master_coordinates()``,
+    and :meth:`to_master` maps points to them.
+
+    >>> import numpy as np
+    >>> from sigmaepsilon.mesh.cells import L2
+    >>> np.round(L2.Geometry.master_coordinates(), 3).tolist()
+    [-1.0, 1.0]
     """
 
     label = "L2"

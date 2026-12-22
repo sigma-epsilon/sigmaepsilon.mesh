@@ -20,5 +20,8 @@ Utilities
 .. automodule:: sigmaepsilon.mesh.utils.knn
     :members:
 
+.. automodule:: sigmaepsilon.mesh.utils.master
+    :members:
+
 .. automodule:: sigmaepsilon.mesh.utils.utils
     :members:
