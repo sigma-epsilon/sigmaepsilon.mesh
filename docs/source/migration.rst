@@ -156,6 +156,38 @@ Metaclasses
      - Set ``metaclass=DataMeta``, or subclass ``PointData`` or ``CellData``
 
 
+Fields of data classes
+======================
+
+*Deprecated in 3.7.* A data class declared its fields in ``_attr_map_``, which mapped
+the names of the properties to the internal names of the stored columns. It declares
+them in a nested ``Schema`` now, as ``FieldSpec`` instances, and every field gets a
+property. A class that still sets ``_attr_map_`` works until 4.0 with a warning.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``_attr_map_ = {"density": "_density"}`` and a property that reads
+       ``self._wrapped["_density"]``
+     - ``class Schema: density = FieldSpec(kind="scalar", location="cell")``
+
+.. code-block:: python
+
+   from sigmaepsilon.mesh.data import CellData
+   from sigmaepsilon.mesh.data.fields import FieldSpec
+
+
+   class DenseCells(CellData):
+       class Schema:
+           density = FieldSpec(kind="scalar", location="cell")
+
+The fields a package declares are versioned with the package. Its root module defines
+the version, for example ``__schema_version__ = 1`` in ``mypackage/__init__.py``, and
+a class with fields of its own in a package without one can't be created.
+
+
 Labels
 ======
 

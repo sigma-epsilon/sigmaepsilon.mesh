@@ -203,16 +203,18 @@ class TestTwoLayerCells:
         class Meta(DataMeta):
             pass
 
-        class Data(CellData):
-            _attr_map_ = {"activity": "_activity_", "density": "_density_"}
+        with pytest.warns(DeprecationWarning, match="_attr_map_"):
 
-            @property
-            def density(self):
-                return self._wrapped["_density_"].to_numpy()
+            class Data(CellData):
+                _attr_map_ = {"activity": "_activity_", "density": "_density_"}
 
-            @density.setter
-            def density(self, value):
-                self._wrapped["_density_"] = value
+                @property
+                def density(self):
+                    return self._wrapped["_density_"].to_numpy()
+
+                @density.setter
+                def density(self, value):
+                    self._wrapped["_density_"] = value
 
         class Mixin:
             def areas(self):

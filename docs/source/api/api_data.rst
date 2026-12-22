@@ -20,3 +20,11 @@ The specs of the fields of point and cell data, and the validation of their valu
 
 .. automodule:: sigmaepsilon.mesh.data.fields
     :members: FieldSpec, FieldHost, infer_spec, complete_spec, validate_value, item_shape, FieldStore, Fields, CoreFields, UserFields
+
+Schemas
+-------
+
+The core fields of the data classes, declared in a nested ``Schema`` and merged along the class hierarchy.
+
+.. automodule:: sigmaepsilon.mesh.data.schema
+    :members: Schema, FieldOwner, merge_schemas, find_package
