@@ -13,8 +13,14 @@ Core fields and user fields follow the same rules:
 This module knows nothing about the classes that hold the fields. What a value is
 checked against, the number of points or cells and the nodes of the cell type, is
 given as a :class:`FieldHost`.
+
+The values of a data holder (point or cell data) are kept in a :class:`FieldStore`.
+Its fields are reached through two views with the same access API, :class:`Fields`:
+:class:`CoreFields` over the fields that the class declares, and :class:`UserFields`,
+a mutable mapping over all the others.
 """
 
+from collections.abc import Callable, Iterator, Mapping, MutableMapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -30,6 +36,10 @@ __all__ = [
     "complete_spec",
     "validate_value",
     "item_shape",
+    "FieldStore",
+    "Fields",
+    "CoreFields",
+    "UserFields",
 ]
 
 Kind = Literal["scalar", "array"]
@@ -383,3 +393,323 @@ def validate_value(
             )
         array = array.astype(dtype)
     return array, uniform
+
+
+class FieldStore:
+    """
+    The private storage of the fields of a data holder: their values, NumPy arrays or
+    single uniform values, and their specs.
+
+    Core fields and user fields are kept apart, so a user field can have the name of
+    a core field. The values are kept as they are written, so a field shares memory
+    with the array it was set from if no cast was needed. The specs of the core fields
+    come from the class; the store keeps the spec of every field that has a value,
+    with the parts fixed by its first write.
+
+    Parameters
+    ----------
+    host: Callable[[], FieldHost]
+        Returns what the values are validated against. It is called on every write
+        and every expanded read, so it always reflects the current number of items.
+    core: Mapping[str, FieldSpec], Optional
+        The specs of the core fields, by name. Default is no core fields.
+    """
+
+    __slots__ = ("_host", "_declared", "_values", "_specs")
+
+    def __init__(
+        self,
+        host: Callable[[], FieldHost],
+        core: Mapping[str, FieldSpec] | None = None,
+    ):
+        self._host = host
+        self._declared: dict[str, FieldSpec] = dict(core or {})
+        # keyed by (core, name): core fields and user fields are separate namespaces
+        self._values: dict[tuple[bool, str], ndarray] = {}
+        self._specs: dict[tuple[bool, str], FieldSpec] = {}
+
+    @property
+    def host(self) -> FieldHost:
+        """What the values are validated against."""
+        return self._host()
+
+    @property
+    def core(self) -> "CoreFields":
+        """The view over the core fields."""
+        return CoreFields(self)
+
+    @property
+    def data(self) -> "UserFields":
+        """The view over the user fields."""
+        return UserFields(self)
+
+    def is_declared(self, name: str) -> bool:
+        """True if `name` is a core field."""
+        return name in self._declared
+
+    def has_value(self, name: str, core: bool) -> bool:
+        """True if the field has a value."""
+        return (core, name) in self._values
+
+    def is_uniform(self, name: str, core: bool) -> bool:
+        """True if the field holds a single value that stands in for every item."""
+        key = (core, name)
+        return self._values[key].shape == self._specs[key].shape
+
+    def spec(self, name: str, core: bool) -> FieldSpec:
+        """The spec of a field: fixed by its first write, or the declared one."""
+        key = (core, name)
+        if key in self._specs:
+            return self._specs[key]
+        if core and name in self._declared:
+            return self._declared[name]
+        raise KeyError(name)
+
+    def names(self, core: bool) -> list[str]:
+        """The names of the core or the user fields that have a value."""
+        return [n for c, n in self._values if c == core]
+
+    def write(
+        self,
+        name: str,
+        value: Any,
+        *,
+        core: bool,
+        spec: FieldSpec | None = None,
+        location: Location | None = None,
+        at: Any = None,
+    ) -> None:
+        """
+        Writes a field. The first write of a field fixes its spec: the declared spec
+        of a core field, `spec` or the inferred spec of a user field, completed by the
+        value. Later writes are validated against it.
+        """
+        host = self.host
+        key = (core, name)
+        current = self._specs.get(key)
+        if current is None:
+            if core:
+                if name not in self._declared:
+                    raise KeyError(f"{name!r} is not a core field")
+                current = complete_spec(self._declared[name], value, host, at=at)
+            else:
+                current = self._first_spec(value, host, spec, location, at)
+        else:
+            self._check_options(name, current, spec, location, at)
+        array, _ = validate_value(value, current, host)
+        self._values[key] = array
+        self._specs[key] = current
+
+    @staticmethod
+    def _first_spec(value, host, spec, location, at) -> FieldSpec:
+        if spec is None:
+            return infer_spec(value, host, location=location, at=at)
+        if location is not None and location != spec.location:
+            raise ValueError(
+                f"location={location!r} differs from the location of the spec, "
+                f"{spec.location!r}"
+            )
+        if host.cell_data and spec.location is None:
+            spec = spec.model_copy(update={"location": "cell"})
+        return complete_spec(spec, value, host, at=at)
+
+    @staticmethod
+    def _check_options(name, current, spec, location, at) -> None:
+        if spec is not None and spec != current:
+            raise ValueError(
+                f"the field {name!r} has a spec already; remove the field to give it "
+                "another one"
+            )
+        if location is not None and location != current.location:
+            raise ValueError(
+                f"the field {name!r} has location {current.location!r}, "
+                f"not {location!r}"
+            )
+        if at is not None and not np.allclose(np.asarray(at, dtype=float), current.at):
+            raise ValueError(f"`at` differs from the points of the field {name!r}")
+
+    def read(
+        self, name: str, core: bool, *, resolve: bool = True, copy: bool = False
+    ) -> ndarray:
+        """
+        Reads a field that has a value. A uniform value is expanded to every item if
+        `resolve` is True, as a read-only view that takes no memory of its own. The
+        result shares memory with the storage unless `copy` is True.
+        """
+        key = (core, name)
+        value = self._values[key]
+        if resolve and self.is_uniform(name, core):
+            items = item_shape(self._specs[key], self.host)
+            value = np.broadcast_to(value, items + value.shape)
+        return np.array(value) if copy else value
+
+    def remove(self, name: str, core: bool) -> None:
+        """Removes the value and the spec of a field."""
+        del self._values[(core, name)]
+        del self._specs[(core, name)]
+
+    def __getstate__(self) -> dict:
+        # the host is a callable of the holder, it is set again by the holder
+        return {"core": self._declared, "values": self._values, "specs": self._specs}
+
+    def __setstate__(self, state: dict) -> None:
+        self._host = None
+        self._declared = state["core"]
+        self._values = state["values"]
+        self._specs = state["specs"]
+
+
+class Fields(Mapping):
+    """
+    The access API shared by the core fields and the user fields of point and cell
+    data. Reads return `ndarray`; every write is validated against the spec of the
+    field.
+    """
+
+    __slots__ = ("_store",)
+    _core: bool = False
+
+    def __init__(self, store: FieldStore):
+        self._store = store
+
+    def _check_name(self, name: str) -> None:
+        if not isinstance(name, str):
+            raise TypeError(f"field names are strings, got {type(name).__name__}")
+
+    def __getitem__(self, name: str) -> ndarray:
+        self._check_name(name)
+        if not self._store.has_value(name, self._core):
+            raise KeyError(name)
+        return self._store.read(name, self._core)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._store.names(self._core))
+
+    def __len__(self) -> int:
+        return len(self._store.names(self._core))
+
+    def __contains__(self, name: object) -> bool:
+        return isinstance(name, str) and self._store.has_value(name, self._core)
+
+    def spec(self, name: str) -> FieldSpec:
+        """Returns the spec of a field."""
+        self._check_name(name)
+        return self._store.spec(name, self._core)
+
+    def get(
+        self,
+        name: str,
+        default: Any = None,
+        *,
+        resolve: bool = True,
+        copy: bool = False,
+    ) -> ndarray | Any:
+        """
+        Returns the values of a field, or `default` if it has none.
+
+        Parameters
+        ----------
+        name: str
+            The name of the field.
+        default: Any, Optional
+            What to return if the field has no value. Default is None.
+        resolve: bool, Optional
+            If True, a uniform value is expanded to every item, as a read-only view.
+            If False, it is returned as it is stored. Default is True.
+        copy: bool, Optional
+            If True, a copy is returned, otherwise an array that shares memory with
+            the storage. Default is False.
+        """
+        self._check_name(name)
+        if not self._store.has_value(name, self._core):
+            return default
+        return self._store.read(name, self._core, resolve=resolve, copy=copy)
+
+    def set(self, name: str, value: Any) -> None:
+        """
+        Sets the values of a field, validated against its spec. A value with only the
+        component axes is uniform.
+        """
+        self._check_name(name)
+        self._store.write(name, value, core=self._core)
+
+    def is_uniform(self, name: str) -> bool:
+        """True if the field holds a single value that stands in for every item."""
+        self._check_name(name)
+        if not self._store.has_value(name, self._core):
+            raise KeyError(name)
+        return self._store.is_uniform(name, self._core)
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}({list(self)})"
+
+
+class CoreFields(Fields):
+    """
+    The view over the core fields of a data holder, the fields its class declares.
+    Names the class doesn't declare raise `KeyError`, and core fields can't be
+    deleted. A declared field without a value reads as None.
+    """
+
+    __slots__ = ()
+    _core = True
+
+    def _check_name(self, name: str) -> None:
+        super()._check_name(name)
+        if not self._store.is_declared(name):
+            raise KeyError(f"{name!r} is not a core field")
+
+    def __getitem__(self, name: str) -> ndarray | None:
+        return self.get(name)
+
+
+class UserFields(Fields, MutableMapping):
+    """
+    The view over the user fields of a data holder: a mutable mapping with no naming
+    rules, separate from the core fields, so it can also hold a field with the name
+    of a core field. The first write of a name creates the field and fixes its spec,
+    given with `spec` or inferred from the value; every later write is validated
+    against it.
+    """
+
+    __slots__ = ()
+    _core = False
+
+    def set(
+        self,
+        name: str,
+        value: Any,
+        *,
+        spec: FieldSpec | None = None,
+        location: Location | None = None,
+        at: Any = None,
+    ) -> None:
+        """
+        Sets the values of a user field.
+
+        Parameters
+        ----------
+        name: str
+            The name of the field.
+        value: ArrayLike
+            The values. A value with only the component axes is uniform.
+        spec: :class:`FieldSpec`, Optional
+            The spec of the field, on the first write only. Inferred from the value
+            when omitted.
+        location: str, Optional
+            The location of a field of cell data, a shortcut for a part of an inferred
+            spec. Default is ``"cell"``.
+        at: ArrayLike, Optional
+            The master coordinates of the sample points, with ``location="master"``.
+        """
+        self._check_name(name)
+        self._store.write(name, value, core=False, spec=spec, location=location, at=at)
+
+    def __setitem__(self, name: str, value: Any) -> None:
+        self.set(name, value)
+
+    def __delitem__(self, name: str) -> None:
+        self._check_name(name)
+        if not self._store.has_value(name, False):
+            raise KeyError(name)
+        self._store.remove(name, False)
