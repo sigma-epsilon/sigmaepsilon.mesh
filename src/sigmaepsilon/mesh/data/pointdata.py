@@ -277,7 +277,7 @@ class PointData(AkWrapper, metaclass=DataMeta):
         b = blocks.pop(0)
         cids = b.celldata.id
         topo = b.celldata.connectivity
-        celldata = np.asarray(b.celldata._legacy_read(key))
+        celldata = np.asarray(b.celldata._read_field(key))
 
         if len(celldata.shape) == 1:
             nE, nNE = topo.shape
@@ -290,7 +290,7 @@ class PointData(AkWrapper, metaclass=DataMeta):
         for b in blocks:
             cids = b.celldata.id
             topo = b.celldata.connectivity
-            celldata = np.asarray(b.celldata._legacy_read(key))
+            celldata = np.asarray(b.celldata._read_field(key))
             if len(celldata.shape) == 1:
                 nE, nNE = topo.shape
                 celldata = np.repeat(celldata, nNE).reshape(nE, nNE)

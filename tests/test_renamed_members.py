@@ -124,7 +124,7 @@ def test_properties(mesh: PolyData):
 def test_nested_data_is_the_block_itself(mesh: PolyData):
     with pytest.warns(DeprecationWarning):
         mesh.celldata.db["load"] = np.array([3.0])
-        assert "_topology" in mesh.celldata.db.db.fields
+        assert "connectivity" in mesh.celldata.db.db.fields
 
     assert mesh.celldata["load"] == [3.0]
 
@@ -188,7 +188,7 @@ def test_setters_of_a_cell_block_reach_the_data(mesh: PolyData):
     mesh.celldata.activity = np.array([False])
 
     assert mesh.celldata.volume() == pytest.approx(2.0)
-    assert {"_t", "_activity"} <= set(mesh.celldata.fields)
+    assert {"t", "activity"} <= set(mesh.celldata.fields)
 
 
 def test_shallow_copy_shares_the_data(mesh: PolyData):
@@ -277,7 +277,7 @@ class TestTwoLayerCells:
         cells = Element(topology=TOPOLOGY)
         cells.activity = np.array([False])
 
-        assert "_activity_" in cells.fields and not cells.db.activity[0]
+        assert "_activity_" in cells._wrapped.fields and not cells.db.activity[0]
 
     def test_deepcopy(self, cell_class):
         Element, Data = cell_class

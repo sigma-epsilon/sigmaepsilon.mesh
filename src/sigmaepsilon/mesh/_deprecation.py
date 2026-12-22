@@ -5,6 +5,7 @@ Every deprecation goes through this module, so that all messages name the
 replacement, the version that removes the old form and the migration guide.
 """
 
+import os
 import sys
 import warnings
 from importlib import import_module
@@ -19,7 +20,10 @@ __all__ = [
     "DeprecatedClassAttribute",
     "RenamedProperty",
     "warn_change",
+    "caller_stacklevel",
 ]
+
+_PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__)) + os.sep
 
 MIGRATION_GUIDE = "https://sigmaepsilonmesh.readthedocs.io/en/latest/migration.html"
 REMOVED_IN = "4.0"
@@ -68,6 +72,22 @@ def warn_change(
     warnings.warn(
         f"{message}. See {MIGRATION_GUIDE}.", category, stacklevel=stacklevel + 1
     )
+
+
+def caller_stacklevel() -> int:
+    """
+    Returns the `stacklevel` for :func:`warn_deprecated` and :func:`warn_change`,
+    called by a function of the package, that points at the first frame outside of
+    the package, however deep the calls inside the package go.
+    """
+    level = 1
+    frame = sys._getframe(1)
+    while frame.f_back is not None and frame.f_code.co_filename.startswith(
+        _PACKAGE_DIR
+    ):
+        frame = frame.f_back
+        level += 1
+    return level
 
 
 def deprecated_names(

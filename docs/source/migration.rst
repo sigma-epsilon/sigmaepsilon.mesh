@@ -231,9 +231,39 @@ Some behaviour changed with the storage:
 - Writing the internal name of a core field, such as ``cd["_id"] = ...``, raises
   ``ValueError`` instead of overwriting the global indices. Until 4.0, ``data``
   rejects every internal name of the attribute maps (``pd.data["__x"] = ...``,
-  ``cd.data["_topology"] = ...``), because the exports still use them.
+  ``cd.data["_topology"] = ...``), so that the files of 3.6 still read correctly.
 - Fields hold regular arrays. A ragged user field works until 4.0 with a
   ``FutureWarning``, and reads as an Awkward array.
+
+Names of the exported fields
+----------------------------
+
+*Changed in 3.7, without a warning.* ``fields``, ``to_dict``, ``to_list``, ``to_ak``,
+``to_dataframe`` and ``to_parquet`` name the core fields by their names instead of
+the internal names of 3.6. The columns of a DataFrame or a parquet file can't warn,
+so code that reads them by an internal name raises ``KeyError``. Rename the columns
+you read:
+
+.. list-table::
+   :header-rows: 1
+
+   * - 3.6
+     - 3.7
+   * - ``"__x"``, ``"__activity"``, ``"__id"``
+     - ``"x"``, ``"activity"``, ``"id"``
+   * - ``"_topology"``, ``"_frames"``, ``"_id"``, ``"_activity"``, ``"_ndf"``
+     - ``"connectivity"``, ``"frames"``, ``"id"``, ``"activity"``, ``"ndf"``
+   * - ``"_areas"``, ``"_t"``
+     - ``"A"``, ``"t"``
+   * - an entry of the ``_attr_map_`` of a subclass, such as ``"_K"``
+     - its public name, ``"K"``
+
+Selecting fields by an internal name, as in ``cd.to_dataframe(fields=["_topology"])``
+or ``cd.to_numpy("_topology")``, still works until 4.0, with a ``DeprecationWarning``.
+A user field with the name of a core field is exported as ``"data.<name>"``.
+``from_parquet`` reads the files of 3.6 and of 3.7. The exports are built from the
+arrays of the fields: ``to_ak`` returns regular dimensions (``3 * float64`` instead of
+``var * float64``) and no longer goes through Python lists.
 
 
 Labels

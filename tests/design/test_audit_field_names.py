@@ -1,8 +1,9 @@
 """
 Section 2.1 of the data model proposal: internal and user field names can clash.
 
-P3.4 keeps the core fields and the user fields apart, so they can't clash. The
-internal names remain in `fields` and in the exports until P3.6.
+P3.4 keeps the core fields and the user fields apart, so they can't clash. P3.6
+exports the fields under their plain names, and a user field with the name of a
+core field under ``"data.<name>"``.
 """
 
 import numpy as np
@@ -14,9 +15,9 @@ from sigmaepsilon.mesh.cells import T3
 pytestmark = pytest.mark.audit("2.1")
 
 
-def test_point_and_cell_data_use_different_prefixes(mixed_mesh: PolyData):
-    assert mixed_mesh.pointdata.fields == ["__x", "__id"]
-    assert mixed_mesh["Solids"].celldata.fields == ["_topology", "_frames", "_id"]
+def test_point_and_cell_data_have_no_prefixes(mixed_mesh: PolyData):
+    assert mixed_mesh.pointdata.fields == ["x", "id"]
+    assert mixed_mesh["Solids"].celldata.fields == ["connectivity", "frames", "id"]
 
 
 def test_writing_an_internal_name_is_rejected(mixed_mesh: PolyData):
@@ -37,7 +38,7 @@ def test_user_field_can_have_the_name_of_a_core_field(mixed_mesh: PolyData):
     db["nodes"] = users_array
     db.data["id"] = np.array([100, 101])
 
-    assert "nodes" in db.fields
+    assert db.fields[-2:] == ["nodes", "data.id"]
     assert np.all(db["nodes"] == users_array)
     assert np.all(db.connectivity == topology)
     assert np.all(db.data["id"] == [100, 101]) and np.all(db.id == [0, 1])
@@ -56,17 +57,16 @@ def test_fields_argument_maps_public_names_onto_core_fields():
     assert np.all(cd.id == [7, 8])
 
 
-def test_internal_names_leak_into_fields_and_exports(mixed_mesh: PolyData, tmp_path):
+def test_exports_use_plain_names(mixed_mesh: PolyData, tmp_path):
     import awkward as ak
 
     pd = mixed_mesh.pointdata
     cd = mixed_mesh["Solids"].celldata
 
-    assert "__x" in pd.fields
-    assert "_topology" in cd.fields
-    assert "__x" in pd.to_dataframe().columns.get_level_values(0)
-    assert "_topology" in cd.to_dataframe().columns.get_level_values(0)
+    assert set(pd.to_dataframe().columns.get_level_values(0)) == {"x", "id"}
+    columns = set(cd.to_dataframe().columns.get_level_values(0))
+    assert columns == {"connectivity", "frames", "id"}
 
     path = tmp_path / "cells.parquet"
     cd.to_parquet(str(path))
-    assert "_topology" in ak.from_parquet(str(path)).fields
+    assert ak.from_parquet(str(path)).fields == ["connectivity", "frames", "id"]

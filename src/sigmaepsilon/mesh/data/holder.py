@@ -14,7 +14,7 @@ from typing import Any, ClassVar
 import awkward as ak
 from numpy import ndarray
 
-from .._deprecation import warn_change, warn_deprecated
+from .._deprecation import caller_stacklevel, warn_change, warn_deprecated
 from ._state import deepcopy_from_state
 from .compat import (
     GuardedUserFields,
@@ -299,9 +299,141 @@ class FieldHolder(metaclass=DataMeta):
     def fields(self) -> list[str]:
         """
         Returns the names of the fields that have a value, as they are exported: the
-        core fields under their internal names, and the user fields.
+        core fields first, then the user fields, all under their names. A user field
+        with the name of a core field is exported as ``"data.<name>"``.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PointData
+        >>> pd = PointData(x=np.zeros((2, 3)))
+        >>> pd.data["T"] = np.ones(2)
+        >>> pd.data["x"] = np.ones(2)
+        >>> pd.fields
+        ['x', 'T', 'data.x']
         """
-        return self._legacy_fields()
+        return self._export_names()
+
+    # --------------------------------------------------------------------------------
+    # names of the exports
+
+    _USER_PREFIX: ClassVar[str] = "data."
+
+    @classmethod
+    def _export_name(cls, kind: str, name: str) -> str:
+        """The name of a field in the exports and in `fields`."""
+        if kind != "data":
+            return name
+        if (
+            name in cls.Schema._fields
+            or (cls._cell_data_ and name == "frames")
+            or name.startswith(cls._USER_PREFIX)
+        ):
+            return cls._USER_PREFIX + name
+        return name
+
+    @classmethod
+    def _export_target(cls, name: str) -> tuple[str, str]:
+        """What a name of the exports stands for."""
+        if name.startswith(cls._USER_PREFIX):
+            return ("data", name[len(cls._USER_PREFIX) :])
+        if name in cls.Schema._fields:
+            return ("core", name)
+        if cls._cell_data_ and name == "frames":
+            return ("frames", name)
+        return ("data", name)
+
+    def _field_names(self, rename) -> list[str]:
+        """
+        The names of the fields that have a value: the primary field, the frames, the
+        other core fields and the user fields, named by `rename(kind, name)`.
+        """
+        cls = type(self)
+        core = [name for is_core, name in self._store.keys() if is_core]
+        primary = cls._primary_
+        if primary in core:
+            core.remove(primary)
+            core.insert(0, primary)
+        names = [rename("core", name) for name in core]
+        if self._frames_ is not None:
+            i = 1 if primary in core else 0
+            names.insert(i, rename("frames", "frames"))
+        names.extend(
+            rename("data", name) for is_core, name in self._store.keys() if not is_core
+        )
+        names.extend(rename("data", name) for name in self._ragged_)
+        return names
+
+    def _export_names(self) -> list[str]:
+        return self._field_names(type(self)._export_name)
+
+    def _export_read(self, name: str) -> ndarray:
+        """Reads a field by its name in the exports."""
+        target = self._export_target(name)
+        if not self._has_target(target):
+            raise KeyError(name)
+        return self._read_target(target)
+
+    def _export_write(self, name: str, value: Any) -> None:
+        """Writes a field by its name in the exports, replacing a user field."""
+        self._write_target(self._export_target(name), value)
+
+    def _export_key(self, key: str) -> str:
+        """
+        The name in the exports of a field given by the caller. The internal names of
+        3.6 are mapped with a warning. Raises `KeyError` for a field without a value.
+        """
+        target = self._export_target(key)
+        if self._has_target(target):
+            return key
+        target = self._legacy_key_target(key)
+        if target is not None and self._has_target(target):
+            cls = type(self)
+            name = cls._export_name(*target)
+            cls._warn_internal_name(key, name)
+            return name
+        raise KeyError(f"Field {key} not found.")
+
+    @classmethod
+    def _warn_internal_name(cls, key: str, name: str) -> None:
+        warn_change(
+            f"Naming the field {name!r} of `{cls.__name__}` by its internal name "
+            f"{key!r} is deprecated, use {name!r}; it is removed in 4.0",
+            DeprecationWarning,
+            stacklevel=caller_stacklevel(),
+        )
+
+    def _read_field(self, key: str) -> ndarray:
+        """
+        Reads a field given by the caller by its name in the exports, or by its
+        internal name of 3.6 with a warning.
+        """
+        return self._export_read(self._export_key(key))
+
+    def _write_field(self, key: str, value: Any) -> None:
+        """
+        Writes a field given by the caller by its name in the exports, or by its
+        internal name of 3.6 with a warning.
+        """
+        target = self._legacy_target(key)
+        if target is None:
+            target = self._export_target(key)
+        else:
+            cls = type(self)
+            cls._warn_internal_name(key, cls._export_name(*target))
+        self._write_target(target, value)
+
+    def _export_load(self, columns: Mapping[str, Any]) -> None:
+        """Replaces all fields with columns named as in the exports."""
+        self.__dict__["_store"] = self._new_store()
+        self.__dict__["_frames_"] = None
+        self.__dict__["_ragged_"] = {}
+        columns = dict(columns)
+        primary = type(self)._primary_
+        if primary in columns:
+            self._export_write(primary, columns.pop(primary))
+        for key, value in columns.items():
+            self._export_write(key, value)
 
     @classmethod
     def _legacy_names(cls) -> dict[str, str]:
@@ -418,23 +550,16 @@ class FieldHolder(metaclass=DataMeta):
         return ("data", key) if target is None else target
 
     def _legacy_fields(self) -> list[str]:
-        cls = type(self)
-        names = [
-            cls._internal_name("core" if core else "data", name)
-            for core, name in self._store.keys()
-        ]
-        names.extend(cls._internal_name("data", name) for name in self._ragged_)
-        if self._frames_ is not None:
-            primary = cls._primary_
-            key = None if primary is None else cls._internal_name("core", primary)
-            i = names.index(key) + 1 if key in names else len(names)
-            names.insert(i, cls._internal_name("frames", "frames"))
-        return names
+        """The names of the fields that have a value, as in version 3.6."""
+        return self._field_names(type(self)._internal_name)
 
     def _legacy_read(self, key: str) -> ndarray:
         target = self._legacy_resolve(key)
         if not self._has_target(target):
-            raise KeyError(key)
+            # a name of `fields`, which are the names of the exports since 3.7
+            target = self._export_target(key)
+            if not self._has_target(target):
+                raise KeyError(key)
         return self._read_target(target)
 
     def _legacy_write(self, key: str, value: Any) -> None:
@@ -454,10 +579,10 @@ class FieldHolder(metaclass=DataMeta):
 
     def _take(self, indices: Any) -> dict[str, Any]:
         """
-        Returns the fields of some items, by their internal names, as the `db` of a
-        new holder.
+        Returns the fields of some items, by their names in the exports, as the `db`
+        of a new holder.
         """
-        return {k: self._legacy_read(k)[indices] for k in self._legacy_fields()}
+        return {k: self._export_read(k)[indices] for k in self._export_names()}
 
     def _write_any(self, key: str, value: Any) -> None:
         """Writes a field given by an internal, a public or a plain name."""
@@ -475,14 +600,20 @@ class FieldHolder(metaclass=DataMeta):
         elif isinstance(record, LegacyRecord):
             holder = record._holder
             columns = {k: holder._legacy_read(k) for k in holder._legacy_fields()}
-        elif isinstance(record, (ak.Array, ak.Record)):
-            columns = {f: record[f] for f in record.fields}
-        elif isinstance(record, Mapping):
-            columns = dict(record)
         else:
-            raise TypeError(
-                f"expected an Awkward array of records, got {type(record).__name__}"
-            )
+            if isinstance(record, (ak.Array, ak.Record)):
+                columns = {f: record[f] for f in record.fields}
+            elif isinstance(record, Mapping):
+                columns = dict(record)
+            else:
+                raise TypeError(
+                    f"expected an Awkward array of records, got {type(record).__name__}"
+                )
+            # columns named as in the exports of 3.7, which have no internal names
+            internal = type(self)._legacy_names()
+            if not any(key in internal for key in columns):
+                self._export_load(columns)
+                return
         self.__dict__["_store"] = self._new_store()
         self.__dict__["_frames_"] = None
         self.__dict__["_ragged_"] = {}
