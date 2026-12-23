@@ -24,12 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `fields` and the exports (`to_dict`, `to_list`, `to_ak`, `to_dataframe`, `to_parquet`, and the ones of `PolyData`) have one column per field, under the plain names of the fields (`x`, `connectivity`, `frames`, `id`, ...) instead of the internal names of 3.6 (`__x`, `_topology`, ...). This is not announced by a warning; see the migration guide. A user field with the name of a core field is exported as `data.<name>`, and `from_parquet` reads the files of both versions.
 - `to_ak` builds the Awkward array from the arrays of the fields instead of going through Python lists, and keeps their regular dimensions: 0.3 ms instead of 2.7 s for 216 000 H8 cells.
 - When the blocks of a mesh are merged, a block without `activity` counts as active.
+- `PointData.pull` and `CellData.pull` read the location of a field from its spec: a field with location `"cell"` has the same value at every node of a cell, a field with location `"node"` one value per node. Cell blocks without the field are left out of `PointData.pull` instead of raising `KeyError`, and the default weights are normalized over the blocks that have it. Fields with components keep their component axes. Fields with location `"master"` raise `NotImplementedError`.
 
 ### Deprecated
 
 - `_attr_map_` on data classes, in favour of a nested `Schema`. A class of another package that declares it warns; it is removed in 4.0.
 - `CellData.nodes` and `CellData.has_nodes`, use `connectivity` and `has_connectivity`; the `areas` keyword of the cells, use `A`.
 - The storage API of 3.6: `_wrapped`, `db`, the `_dbkey_*` class attributes, reads by internal name (`pd["__x"]`) and selecting exported fields by one (`to_dataframe(fields=["_topology"])`), `to_numpy()` on field values and positional indexing of data classes (`DeprecationWarning`); reading user fields as attributes, the attributes of the Awkward record, setting attributes that store no data, and ragged user fields (`FutureWarning`). All of them are removed in 4.0.
+- Pulling a field with location `"cell"` and values of shape `(nE, nNE, ...)` to the points takes them as values at the nodes, as in 3.6, with a `FutureWarning`; from 4.0 it is pulled as one value per cell. Store values at the nodes with `location="node"`.
 - `AkWrapper`, the base class of the data classes, has no storage of its own anymore; creating one warns.
 
 ## [3.6.1]

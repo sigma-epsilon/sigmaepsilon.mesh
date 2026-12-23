@@ -266,6 +266,41 @@ arrays of the fields: ``to_ak`` returns regular dimensions (``3 * float64`` inst
 ``var * float64``) and no longer goes through Python lists.
 
 
+Pulling fields between points and cells
+---------------------------------------
+
+*Changed in 3.7.* ``pd.pull(name)`` and ``cd.pull(name)`` read the location of a cell
+field from its spec. A field with location ``"cell"`` has the same value at every node
+of a cell, and a field with location ``"node"`` has a value at each node. In 3.6 the
+shape of the array decided: an array of shape ``(nE, nNE)`` was taken as values at the
+nodes. Such an array is a field with location ``"cell"`` now, with one value of shape
+``(nNE,)`` per cell. Until 4.0, ``pull`` still takes it as values at the nodes, with a
+``FutureWarning``; from 4.0 it is pulled as one value per cell. Store values at the
+nodes with their location:
+
+.. code-block:: python
+
+    import numpy as np
+    from sigmaepsilon.mesh import PolyData, PointData, grid
+    from sigmaepsilon.mesh.space import CartesianFrame
+    from sigmaepsilon.mesh.cells import H8
+
+    frame = CartesianFrame(dim=3)
+    coords, topo = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
+    mesh = PolyData(PointData(x=coords, frame=frame), H8(topology=topo, frames=frame))
+
+    values = np.random.rand(*topo.shape)
+    mesh.celldata["stress"] = values  # 3.6: values at the nodes
+    mesh.celldata.data.set("stress_at_nodes", values, location="node")  # 3.7
+    mesh.pointdata.pull("stress_at_nodes")
+
+Cell blocks without the field are left out of ``pd.pull`` instead of raising
+``KeyError``, and by default the volumes of the cells are normalized over the blocks
+that have it. A cell field with components, such as one vector per cell, is pulled
+with its component axes, and a point field with components keeps them in
+``cd.pull``. Fields with location ``"master"`` can't be pulled yet.
+
+
 Labels
 ======
 

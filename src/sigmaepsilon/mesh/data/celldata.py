@@ -31,8 +31,10 @@ from sigmaepsilon.math.linalg.sparse import csr_matrix
 
 from .._deprecation import (
     RenamedProperty,
+    caller_stacklevel,
     deprecated_names,
     renamed_keyword,
+    warn_change,
     warn_deprecated,
 )
 from ..typing import (
@@ -556,44 +558,111 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         self, data: Union[str, ndarray], ndf: Union[ndarray, csr_matrix] = None
     ) -> ndarray:
         """
-        Pulls data from the attached pointdata. The pulled data is either copied or
-        distributed according to a measure.
+        Distributes a field of the points to the nodes of the cells. The values are
+        either copied or scaled by nodal distribution factors.
 
         Parameters
         ----------
         data: str or numpy.ndarray
-            Either a field key to identify data in the database of the attached
-            PointData, or a NumPy array.
+            The name of a field of the point data the topology of the block refers
+            to, or a NumPy array with one row per point.
         ndf: numpy.ndarray or csr_matrix, Optional
             The nodal distribution factors, which are the shares of the nodal values
             that the cells get. They are given either for the nodes of every cell, as
             an array of the same shape as the topology, or as a sparse matrix. By
             default every cell gets the full values, which is a copy.
 
+        Returns
+        -------
+        numpy.ndarray
+            An array of shape (nE, nNE, nX) for a field with one number per point,
+            where nE is the number of cells, nNE the number of nodes per cell and
+            nX = 1, or (nE, nNE, ...) with the component axes of the field.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PolyData, PointData, grid
+        >>> from sigmaepsilon.mesh.space import CartesianFrame
+        >>> from sigmaepsilon.mesh.cells import H8
+        >>> frame = CartesianFrame(dim=3)
+        >>> coords, topo = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
+        >>> mesh = PolyData(PointData(x=coords, frame=frame), H8(topology=topo, frames=frame))
+        >>> mesh.pointdata["temperature"] = coords[:, 0]
+        >>> mesh.celldata.pull("temperature").shape
+        (2, 8, 1)
+        >>> mesh.pointdata["velocity"] = np.zeros((len(coords), 3))
+        >>> mesh.celldata.pull("velocity").shape
+        (2, 8, 3)
+
         See Also
         --------
+        :func:`~sigmaepsilon.mesh.data.pointdata.PointData.pull`
         :func:`~sigmaepsilon.mesh.utils.utils.distribute_nodal_data_bulk`
         :func:`~sigmaepsilon.mesh.utils.utils.distribute_nodal_data_sparse`
         """
         if isinstance(data, str):
-            pd = self.source().pointdata
+            pd = (
+                self.pointdata
+                if self.pointdata is not None
+                else self.source().pointdata
+            )
             nodal_data = np.asarray(pd._read_field(data))
-        else:
-            assert isinstance(  # nosec B101
-                data, ndarray
-            ), "'data' must be a string or a NumPy array."
+        elif isinstance(data, ndarray):
             nodal_data = data
+        else:
+            raise TypeError(
+                f"'data' must be a string or a NumPy array, got {type(data).__name__}"
+            )
         topo = self.connectivity
+        nE, nNE = topo.shape
+        components = nodal_data.shape[1:] if nodal_data.ndim > 1 else (1,)
+        nodal_data = np.ascontiguousarray(nodal_data, dtype=float).reshape(
+            len(nodal_data), -1
+        )
         if ndf is None:
             ndf = np.ones_like(topo).astype(float)
-        if len(nodal_data.shape) == 1:
-            nodal_data = atleast2d(nodal_data, back=True)
         if isinstance(ndf, ndarray):
             d = distribute_nodal_data_bulk(nodal_data, topo, ndf)
         else:
             d = distribute_nodal_data_sparse(nodal_data, topo, self.id, ndf)
-        # nE, nNE, nDATA
-        return d
+        return d.reshape((nE, nNE) + tuple(components))
+
+    def _nodal_values_(self, key: str) -> ndarray | None:
+        """
+        The values of a field at the nodes of the cells, of shape (nE, nNE, ...), or
+        None if the block has no such field. A field with location ``"cell"`` has the
+        same value at every node of a cell.
+        """
+        try:
+            name = self._export_key(key)
+        except KeyError:
+            return None
+        values = np.asarray(self._export_read(name))
+        spec = self._export_spec(name)
+        location = "cell" if spec is None else spec.location
+        nE, nNE = self.connectivity.shape
+        if location == "master":
+            raise NotImplementedError(
+                f"The field {key!r} of `{type(self).__name__}` has values at sample "
+                'points (location="master"); only fields with location "cell" or '
+                '"node" can be pulled to the points'
+            )
+        if location == "node":
+            return values
+        if values.ndim > 1 and values.shape[1] == nNE:
+            warn_change(
+                f"Pulling the field {key!r} of `{type(self).__name__}`, which has one "
+                f"value of shape {values.shape[1:]} per cell, takes its values as the "
+                f"values at the {nNE} nodes of the cells, as in 3.6; store values at "
+                f'the nodes with `data.set({key!r}, values, location="node")`. '
+                'From 4.0 a field with location "cell" is pulled as one value per '
+                "cell",
+                FutureWarning,
+                stacklevel=caller_stacklevel(),
+            )
+            return values
+        return np.repeat(values[:, None], nNE, axis=1)
 
     def _get_cell_slicer(
         self, cells: Optional[Union[int, Iterable[int]]] = None
