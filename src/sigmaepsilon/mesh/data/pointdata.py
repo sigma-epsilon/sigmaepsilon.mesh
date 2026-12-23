@@ -248,52 +248,77 @@ class PointData(AkWrapper, metaclass=DataMeta):
 
     def pull(self, key: str, ndf: Union[ndarray, csr_matrix] = None) -> ndarray:
         """
-        Pulls data from the cells in the model. The pulled data is either copied or
-        distributed according to a measure.
+        Collects a field of the cells at the points. The values at the nodes of the
+        cells that meet at a point are averaged, weighted by nodal distribution
+        factors.
+
+        A field with location ``"cell"`` has the same value at every node of a cell,
+        a field with location ``"node"`` has its own value at each node. Cell blocks
+        without the field are left out.
 
         Parameters
         ----------
         key: str
-            A field key to identify data in the databases of the attached
-            CellData instances of the blocks.
+            The name of a field of the cells.
         ndf: Union[numpy.ndarray, csr_matrix], Optional
-            The nodal distribution factors to use. If not provided, the
-            default factors are used. Default is None.
+            The nodal distribution factors of all the cells of the mesh, one row per
+            cell. By default the cells are weighted by their volumes, over the cell
+            blocks that have the field, so the factors of every point sum to one.
+
+        Returns
+        -------
+        numpy.ndarray
+            An array of shape (nP, ...), with one row per point and the component axes
+            of the field. Points that no cell with the field refers to get zeros.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PolyData, PointData, grid
+        >>> from sigmaepsilon.mesh.space import CartesianFrame
+        >>> from sigmaepsilon.mesh.cells import H8
+        >>> frame = CartesianFrame(dim=3)
+        >>> coords, topo = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
+        >>> mesh = PolyData(PointData(x=coords, frame=frame), H8(topology=topo, frames=frame))
+        >>> mesh.celldata["damage"] = np.array([0.0, 1.0])
+        >>> damage = mesh.pointdata.pull("damage")
+        >>> damage.shape, sorted(set(damage.round(3).tolist()))
+        ((12,), [0.0, 0.5, 1.0])
 
         See Also
         --------
+        :func:`~sigmaepsilon.mesh.data.celldata.CellData.pull`
         :func:`~sigmaepsilon.mesh.data.polydata.PolyData.nodal_distribution_factors`
         :func:`~sigmaepsilon.mesh.utils.utils.collect_nodal_data`
         """
         source: PolyDataProtocol = self.container.source()
+        blocks = []
+        for block in source.cellblocks(inclusive=True):
+            values = block.celldata._nodal_values_(key)
+            if values is not None:
+                blocks.append((block.celldata, values))
+        if not blocks:
+            raise KeyError(f"No cell block of the mesh has a field {key!r}")
 
-        if ndf is None:
-            ndf = source.nodal_distribution_factors()
+        shape = (len(self),) + blocks[0][1].shape[2:]
+        res = np.zeros(shape, dtype=float)
 
-        if isinstance(ndf, ndarray):
-            ndf = csr_matrix(ndf)
+        if ndf is not None:
+            if isinstance(ndf, ndarray):
+                ndf = csr_matrix(ndf)
+            for cd, values in blocks:
+                values = np.ascontiguousarray(values, dtype=float)
+                collect_nodal_data(values, cd.connectivity, cd.id, ndf, res)
+            return res
 
-        blocks = list(source.cellblocks(inclusive=True))
-        b = blocks.pop(0)
-        cids = b.celldata.id
-        topo = b.celldata.connectivity
-        celldata = np.asarray(b.celldata._read_field(key))
-
-        if len(celldata.shape) == 1:
-            nE, nNE = topo.shape
-            celldata = np.repeat(celldata, nNE).reshape(nE, nNE)
-
-        shp = [len(self)] + list(celldata.shape[2:])
-        res = np.zeros(shp, dtype=float)
-        collect_nodal_data(celldata, topo, cids, ndf, res)
-
-        for b in blocks:
-            cids = b.celldata.id
-            topo = b.celldata.connectivity
-            celldata = np.asarray(b.celldata._read_field(key))
-            if len(celldata.shape) == 1:
-                nE, nNE = topo.shape
-                celldata = np.repeat(celldata, nNE).reshape(nE, nNE)
-            collect_nodal_data(celldata, topo, cids, ndf, res)
-
+        # weights of the cells, normalized over the cells that have the field
+        total = np.zeros(len(self), dtype=float)
+        for cd, values in blocks:
+            topo = cd.connectivity
+            w = np.broadcast_to(cd.volumes()[:, None], topo.shape)
+            np.add.at(total, topo, w)
+            w = w.reshape(topo.shape + (1,) * (values.ndim - 2))
+            np.add.at(res, topo, w * values)
+        touched = total > 0
+        res[touched] /= total[touched].reshape((-1,) + (1,) * (res.ndim - 1))
         return res

@@ -23,7 +23,14 @@ from .compat import (
     legacy_value,
     ragged_value,
 )
-from .fields import CoreFields, FieldHost, FieldStore, UserFields, infer_spec
+from .fields import (
+    CoreFields,
+    FieldHost,
+    FieldSpec,
+    FieldStore,
+    UserFields,
+    infer_spec,
+)
 from .meta import DataMeta
 
 __all__ = ["FieldHolder"]
@@ -402,6 +409,16 @@ class FieldHolder(metaclass=DataMeta):
             DeprecationWarning,
             stacklevel=caller_stacklevel(),
         )
+
+    def _export_spec(self, name: str) -> FieldSpec | None:
+        """
+        The spec of a field by its name in the exports, None for the frames and the
+        ragged fields, which have none.
+        """
+        kind, target = self._export_target(name)
+        if kind == "frames" or (kind == "data" and target in self._ragged_):
+            return None
+        return self._store.spec(target, kind == "core")
 
     def _read_field(self, key: str) -> ndarray:
         """
