@@ -158,3 +158,22 @@ def test_copies_keep_the_fields(box, how):
     # the host of the store is the copy
     result.celldata.activity = np.array([True, False])
     assert cells.activity is None
+
+
+def test_deleting_a_core_field_clears_its_value_and_spec():
+    frame = CartesianFrame(dim=3)
+    coords, topo = grid(size=(1, 1), shape=(2, 1), eshape="Q4")
+    cd = PolyData(PointData(x=coords, frame=frame), Q4(topology=topo, frames=frame)).celldata
+    cd.t = np.array([0.1, 0.2])
+    del cd.core["t"]
+    assert cd.t is None and "t" not in cd.core
+    assert cd.core.spec("t") == Q4.Schema.spec("t")
+    cd.t = 0.5  # the cleared field takes a uniform value now
+    assert cd.t.tolist() == [0.5, 0.5]
+
+    with pytest.raises(KeyError, match="has no value"):
+        del cd.core["ndf"]
+    with pytest.raises(KeyError, match="not a core field"):
+        del cd.core["nope"]
+    with pytest.raises(ValueError, match="primary field"):
+        del cd.core["connectivity"]
