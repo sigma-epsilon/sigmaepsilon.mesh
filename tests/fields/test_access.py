@@ -187,10 +187,11 @@ def test_core_fields(cd):
     assert core.spec("topology").shape == (8,)
     with pytest.raises(KeyError, match="not a core field"):
         core.set("temperature", 1.0)
-    with pytest.raises(TypeError):
-        del core["density"]
     with pytest.raises(ValueError):
         core.set("topology", np.zeros((N_CELLS, 4), dtype=int))
+    # deleting clears the value, the field stays declared
+    del core["density"]
+    assert core["density"] is None and "density" not in core
 
 
 def test_core_and_user_fields_are_separate(cd):

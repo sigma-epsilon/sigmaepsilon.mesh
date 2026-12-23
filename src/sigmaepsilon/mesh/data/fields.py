@@ -443,6 +443,11 @@ class FieldStore:
         self._specs: dict[tuple[bool, str], FieldSpec] = {}
 
     @property
+    def primary(self) -> str | None:
+        """The core field whose first write fixes the number of items."""
+        return self._primary
+
+    @property
     def host(self) -> FieldHost:
         """What the values are validated against."""
         return self._host()
@@ -697,8 +702,19 @@ class Fields(Mapping):
 class CoreFields(Fields):
     """
     The view over the core fields of a data holder, the fields its class declares.
-    Names the class doesn't declare raise `KeyError`, and core fields can't be
-    deleted. A declared field without a value reads as None.
+    Names the class doesn't declare raise `KeyError`. A declared field without a
+    value reads as None. Deleting a core field removes its value and the spec its
+    first write fixed, so that the next write can give it another shape; the field
+    stays declared.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from sigmaepsilon.mesh import PointData
+    >>> pd = PointData(x=np.zeros((3, 3)), activity=np.ones(3, dtype=bool))
+    >>> del pd.core["activity"]
+    >>> pd.core["activity"] is None, "activity" in PointData.Schema.fields()
+    (True, True)
     """
 
     __slots__ = ()
@@ -711,6 +727,17 @@ class CoreFields(Fields):
 
     def __getitem__(self, name: str) -> ndarray | None:
         return self.get(name)
+
+    def __delitem__(self, name: str) -> None:
+        self._check_name(name)
+        if name == self._store.primary:
+            raise ValueError(
+                f"{name!r} is the primary field, which fixes the number of items; it "
+                "can't be deleted"
+            )
+        if not self._store.has_value(name, True):
+            raise KeyError(f"the core field {name!r} has no value")
+        self._store.remove(name, True)
 
 
 class UserFields(Fields, MutableMapping):
