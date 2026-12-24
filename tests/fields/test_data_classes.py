@@ -177,3 +177,39 @@ def test_deleting_a_core_field_clears_its_value_and_spec():
         del cd.core["nope"]
     with pytest.raises(ValueError, match="primary field"):
         del cd.core["connectivity"]
+
+
+class _Results(Q4):
+    """A cell type with a core field whose shape and dtype are left open."""
+
+    label = "Q4_results_test"
+
+    class Schema:
+        K = FieldSpec(kind="array", location="cell")
+        T = FieldSpec(kind="array", location="cell", dtype="float64")
+        S = FieldSpec(kind="array", location="cell", shape=(3,))
+
+
+def test_open_parts_of_a_declared_spec_follow_the_values():
+    frame = CartesianFrame(dim=3)
+    coords, topo = grid(size=(1, 1), shape=(2, 1), eshape="Q4")
+    cd = PolyData(PointData(x=coords, frame=frame), _Results(topology=topo, frames=frame)).celldata
+    cd.K = np.zeros((2, 8, 8))
+    cd.K = np.zeros((2, 8))  # the shape is open: a full matrix, then a diagonal
+    assert cd.core.spec("K").shape == (8,)
+    cd.K = np.zeros((2, 8), dtype=bool)  # a safe cast keeps the dtype
+    assert cd.core.spec("K").dtype == "float64"
+    cd.K = np.zeros((2, 8), dtype=complex)  # the dtype is open too
+    assert cd.core.spec("K").dtype == "complex128"
+
+    # what the declaration fixes still holds
+    cd.T = np.zeros((2, 3))
+    with pytest.raises(TypeError):
+        cd.T = np.zeros((2, 3), dtype=complex)
+    cd.S = np.zeros((2, 3))
+    with pytest.raises(ValueError):
+        cd.S = np.zeros((2, 4))
+    with pytest.raises(ValueError):
+        cd.K = np.zeros((3, 8))  # one value per cell
+    with pytest.raises(ValueError):
+        cd.connectivity = np.zeros((2, 3), dtype=int)  # the primary field is fixed
