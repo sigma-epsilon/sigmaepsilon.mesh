@@ -5,7 +5,9 @@ A field is a set of values together with a :class:`FieldSpec`, which says what k
 of values they are, where they sit and what dtype and component shape they have.
 Core fields and user fields follow the same rules:
 
-- A field has exactly one spec, fixed once the field exists.
+- A field has exactly one spec, fixed once the field exists. For a core field, the
+  parts its declared spec leaves open (the dtype, the component shape) follow the
+  values: a write that doesn't fit them fixes them again, within the declared spec.
 - Every write is validated against the spec: the item axes against the location,
   the dtype (safe casts only) and the component shape.
 - A value with only the component axes is uniform: it stands in for every item.
@@ -506,7 +508,9 @@ class FieldStore:
         """
         Writes a field. The first write of a field fixes its spec: the declared spec
         of a core field, `spec` or the inferred spec of a user field, completed by the
-        value. Later writes are validated against it.
+        value. Later writes are validated against it. A later write of a core field
+        that doesn't fit it completes the declared spec again, so the parts that the
+        declaration leaves open can change; the primary field keeps its spec.
         """
         if self.n_items is None:
             self._fix_items(name, value, core)
@@ -522,9 +526,31 @@ class FieldStore:
                 current = self._first_spec(value, host, spec, location, at)
         else:
             self._check_options(name, current, spec, location, at)
-        array, _ = validate_value(value, current, host)
+        try:
+            array, _ = validate_value(value, current, host)
+        except (TypeError, ValueError):
+            current = self._refit(name, value, current, core, at)
+            if current is None:
+                raise
+            array, _ = validate_value(value, current, host)
         self._values[key] = array
         self._specs[key] = current
+
+    def _refit(
+        self, name: str, value: Any, current: FieldSpec, core: bool, at: Any
+    ) -> FieldSpec | None:
+        """
+        The spec of a core field completed again by a value that doesn't fit the
+        spec of its first write, or None if the declared spec leaves nothing open
+        that would change it.
+        """
+        if not core or name == self._primary:
+            return None
+        try:
+            spec = complete_spec(self._declared[name], value, self.host, at=at)
+        except (TypeError, ValueError):
+            return None
+        return None if spec == current else spec
 
     def _fix_items(self, name: str, value: Any, core: bool) -> None:
         if self._primary is not None and not (core and name == self._primary):
