@@ -1,3 +1,4 @@
+from inspect import signature
 from typing import (
     Union,
     MutableMapping,
@@ -1584,7 +1585,12 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
 
         if self.Geometry.number_of_spatial_dimensions == 3:
             coords = self.source_coords()
-            pvs = self.to_pv(detach=False).extract_surface()
+            grid = self.to_pv(detach=False)
+            if "algorithm" in signature(grid.extract_surface).parameters:
+                # newer versions of PyVista warn that the default changes
+                pvs = grid.extract_surface(algorithm="dataset_surface")
+            else:  # pragma: no cover
+                pvs = grid.extract_surface()
             s = pvs.triangulate().cast_to_unstructured_grid()
             topo = s.cells_dict[5]
             if detach:
