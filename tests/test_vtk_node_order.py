@@ -101,23 +101,30 @@ def test_invalid_node_order_raises():
 @pytest.mark.skipif(not __haspyvista__, reason="needs PyVista")
 @pytest.mark.parametrize("celltype", CELL_TYPES, ids=lambda cls: cls.label)
 def test_round_trip_through_pyvista_and_meshio(celltype):
-    import pyvista as pv
+    import meshio
+    from meshio._vtk_common import vtk_to_meshio_type
 
     mesh = _master_cell(celltype)
     measure = mesh.celldata.measures()
     topology = mesh.celldata.topology().to_numpy()
 
     grid = _the_grid(mesh.to_pv())
-    sizes = grid.compute_cell_sizes()
-    key = {1: "Length", 2: "Area", 3: "Volume"}[
-        celltype.Geometry.number_of_spatial_dimensions
-    ]
-    assert np.allclose(sizes.cell_data[key], measure)
-    assert np.allclose(
-        mesh.celldata.to_pv().compute_cell_sizes().cell_data[key], measure
-    )
+    NDIM = celltype.Geometry.number_of_spatial_dimensions
+    if NDIM < 3:
+        # the cell size filter of older versions of VTK gets some quadratic solids
+        # wrong (VTK 9.3: H27, W18) and the sign of wedges, so solids rely on the
+        # parametric coordinates checked above
+        key = {1: "Length", 2: "Area"}[NDIM]
+        assert np.allclose(grid.compute_cell_sizes().cell_data[key], measure)
+        sizes = mesh.celldata.to_pv().compute_cell_sizes()
+        assert np.allclose(sizes.cell_data[key], measure)
 
-    for back in (PolyData.from_pv(grid), PolyData.from_meshio(pv.to_meshio(grid))):
+    # what meshio reads from a VTK file
+    as_meshio = meshio.Mesh(
+        grid.points,
+        [(vtk_to_meshio_type[int(k)], v) for k, v in grid.cells_dict.items()],
+    )
+    for back in (PolyData.from_pv(grid), PolyData.from_meshio(as_meshio)):
         (block,) = list(back.cellblocks(inclusive=True))
         assert np.array_equal(block.celldata.topology().to_numpy(), topology)
         assert np.allclose(block.celldata.measures(), measure)
