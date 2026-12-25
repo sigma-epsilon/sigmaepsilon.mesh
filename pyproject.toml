@@ -31,7 +31,7 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 dependencies = [
-    "sigmaepsilon-core>=1.2.1",
+    "sigmaepsilon-core>=1.4.1",
     "sigmaepsilon-deepdict>=3.0.0",
     "sigmaepsilon-math>=2.9.0",
     "numpy>=1.24",
