@@ -1486,9 +1486,8 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         return cells, xm
 
     def _frame_of_points_(self) -> ReferenceFrame:
-        if self.pointdata is not None:
-            return self.pointdata.frame
-        return self.source_frame()
+        # the cells of a mesh always have their point data
+        return self.pointdata.frame
 
     def centers(self, target: Optional[Union[CartesianFrame, None]] = None) -> ndarray:
         """
