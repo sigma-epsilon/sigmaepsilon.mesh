@@ -177,6 +177,9 @@ def test_legacy_arrays():
     array = as_legacy_array(np.arange(3.0))
     assert type(np.sum(array)) is np.float64
     assert type(np.sqrt(as_legacy_array(np.float64(4.0)))) is np.float64
+    # NumPy 1 calls it without `return_scalar`
+    assert type(array.__array_wrap__(np.array(3.0))) is np.float64
+    assert type(array.__array_wrap__(np.arange(2.0))) is np.ndarray
     assert ragged_value([object(), object()]) is None
     assert isinstance(LegacyRecord(AkWrapper()), LegacyRecord)
 
