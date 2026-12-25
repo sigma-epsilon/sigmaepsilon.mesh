@@ -41,7 +41,7 @@ class AkWrapper(ExportMixin, FieldHolder):
         fields: Iterable[str] | NoneType = None,
         **kwargs,
     ):
-        if type(self) is AkWrapper:
+        if self.__class__ is AkWrapper:
             warn_deprecated("AkWrapper", "PointData")
         self._init_fields(wrap, fields, kwargs)
 

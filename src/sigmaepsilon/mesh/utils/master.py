@@ -1,9 +1,9 @@
-"""
+r"""
 Mapping points between physical coordinates and the master coordinates of cells.
 
 The master coordinates of a point are found by Newton's method on the
-isoparametric map of a cell, :math:`\\mathbf{x}(\\boldsymbol{\\xi}) = \\sum_i
-N_i(\\boldsymbol{\\xi}) \\mathbf{x}_i` [1]_. Cells with fewer dimensions than the
+isoparametric map of a cell, :math:`\mathbf{x}(\boldsymbol{\xi}) = \sum_i
+N_i(\boldsymbol{\xi}) \mathbf{x}_i` [1]_. Cells with fewer dimensions than the
 space (lines and surfaces in 3d) use the Gauss-Newton form [2]_, which finds the
 master coordinates of the closest point of the cell.
 
@@ -25,8 +25,8 @@ __all__ = ["master_domain", "inside_master", "candidate_pairs", "newton_to_maste
 
 
 def master_domain(lcoords: ndarray) -> Tuple[ndarray, ndarray]:
-    """
-    Returns the master domain of a cell type as the half-spaces :math:`A \\xi \\le b`,
+    r"""
+    Returns the master domain of a cell type as the half-spaces :math:`A \xi \le b`,
     from the master coordinates of its nodes. The domain is the convex hull of the
     nodes, which holds for all cell types of the library.
 
@@ -64,9 +64,9 @@ def master_domain(lcoords: ndarray) -> Tuple[ndarray, ndarray]:
 
 
 def inside_master(xi: ndarray, A: ndarray, b: ndarray, tol: float) -> ndarray:
-    """
+    r"""
     Returns a boolean array telling which of the points `xi`, given in master
-    coordinates, are in the domain :math:`A \\xi \\le b + tol`.
+    coordinates, are in the domain :math:`A \xi \le b + tol`.
     """
     xi = np.asarray(xi, dtype=float).reshape(len(xi), A.shape[1])
     return np.all(xi @ A.T <= b + tol, axis=1)
