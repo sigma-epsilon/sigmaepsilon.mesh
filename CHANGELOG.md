@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Requires `sigmaepsilon.core` 1.4.1, which no longer hides `FutureWarning` on import: the warnings of 3.7 about the changes of 4.0 are shown.
 - Fields are NumPy arrays, validated on every write. Reads by name return NumPy arrays, which still have a `to_numpy` method until 4.0.
 - Writing the internal name of a core field (`cd["_id"] = ...`) raises `ValueError` instead of overwriting the field, and a user field can have the name of a core field. Until 4.0, `data` rejects the internal names of the attribute maps (`pd.data["__x"] = ...`), which the files of 3.6 still use.
 - `fields` and the exports (`to_dict`, `to_list`, `to_ak`, `to_dataframe`, `to_parquet`, and the ones of `PolyData`) have one column per field, under the plain names of the fields (`x`, `connectivity`, `frames`, `id`, ...) instead of the internal names of 3.6 (`__x`, `_topology`, ...). This is not announced by a warning; see the migration guide. A user field with the name of a core field is exported as `data.<name>`, and `from_parquet` reads the files of both versions.

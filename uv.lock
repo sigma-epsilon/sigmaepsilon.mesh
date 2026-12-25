@@ -5484,16 +5484,16 @@ wheels = [
 
 [[package]]
 name = "sigmaepsilon-core"
-version = "1.4.0"
+version = "1.4.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "appdirs" },
     { name = "six" },
     { name = "toml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/66/af/d00c9ee1c209836f68761d5f45b696d934cd87e1f1dcda77d8ba90624af9/sigmaepsilon_core-1.4.0.tar.gz", hash = "sha256:6781350bfea2e94f53515cda906c6c4b0dd2ef500e9777485dfcc7c26f96d41e", size = 29759, upload-time = "2026-11-01T17:11:56.392Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3e/0d/9277926c8c6031b2235aac4cf1baefae7fa718371bb74b4e8597788a3c66/sigmaepsilon_core-1.4.1.tar.gz", hash = "sha256:2d924d0d379bab60c40de35c891c890273dee72342326ad4906b3b8053e909e5", size = 29697, upload-time = "2026-12-25T20:18:52.654Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cf/bc/67ef7081f37950ed1e574e88a574a4fe3a19adbf26c4a7bb1f07a5e91ce9/sigmaepsilon_core-1.4.0-py3-none-any.whl", hash = "sha256:34c91313c2058ccdbab5c17cea665c439ba22294132a34e454d5995272978acc", size = 35259, upload-time = "2026-11-01T17:11:55.499Z" },
+    { url = "https://files.pythonhosted.org/packages/79/7f/f29549fc1c87d32d9e5def1e929418bfefbf8e38b91652727cb4608e17b4/sigmaepsilon_core-1.4.1-py3-none-any.whl", hash = "sha256:4d1f1f4ec2261f9549fe959caf0901e0e74c2026d2b58de2f6c8165d5aea9469", size = 35200, upload-time = "2026-12-25T20:18:51.896Z" },
 ]
 
 [[package]]
@@ -5657,7 +5657,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.0" },
     { name = "scipy", specifier = ">=1.10" },
     { name = "sectionproperties", specifier = ">=3.1.2" },
-    { name = "sigmaepsilon-core", specifier = ">=1.2.1" },
+    { name = "sigmaepsilon-core", specifier = ">=1.4.1" },
     { name = "sigmaepsilon-deepdict", specifier = ">=3.0.0" },
     { name = "sigmaepsilon-math", specifier = ">=2.9.0" },
     { name = "sympy", specifier = ">=1.9" },
