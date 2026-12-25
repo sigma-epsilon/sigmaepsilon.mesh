@@ -643,7 +643,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         values = np.asarray(self._export_read(name))
         spec = self._export_spec(name)
         location = "cell" if spec is None else spec.location
-        nE, nNE = self.connectivity.shape
+        nNE = self.connectivity.shape[1]
         if location == "master":
             raise NotImplementedError(
                 f"The field {key!r} of `{type(self).__name__}` has values at sample "

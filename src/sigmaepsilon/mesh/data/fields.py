@@ -487,8 +487,10 @@ class FieldStore:
         raise KeyError(name)
 
     def keys(self) -> list[tuple[bool, str]]:
-        """The fields that have a value, as ``(core, name)`` pairs, in order of their
-        first write."""
+        """
+        The fields that have a value, as ``(core, name)`` pairs, in order of their
+        first write.
+        """
         return list(self._values)
 
     def names(self, core: bool) -> list[str]:
