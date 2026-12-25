@@ -57,9 +57,12 @@ class LegacyArray(np.ndarray):
     def __repr__(self) -> str:
         return repr(self.view(ndarray))
 
-    def __array_wrap__(self, array, context=None, return_scalar=False):
+    def __array_wrap__(self, array, context=None, return_scalar=None):
         if isinstance(array, ndarray):
             array = array.view(ndarray)
+        # NumPy 1 doesn't pass `return_scalar`, and gives scalars for 0-d results
+        if return_scalar is None:
+            return_scalar = np.ndim(array) == 0
         if return_scalar:
             return array[()]
         return array
