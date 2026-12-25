@@ -23,5 +23,8 @@ Utilities
 .. automodule:: sigmaepsilon.mesh.utils.master
     :members:
 
+.. automodule:: sigmaepsilon.mesh.utils.topology.nodeorder
+    :members:
+
 .. automodule:: sigmaepsilon.mesh.utils.utils
     :members:

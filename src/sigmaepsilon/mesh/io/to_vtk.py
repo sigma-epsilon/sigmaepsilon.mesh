@@ -15,6 +15,7 @@ else:
 
     from ..data import PolyData
     from ..vtkutils import mesh_to_UnstructuredGrid as mesh_to_vtk
+    from ..utils.topology.nodeorder import topology_to_vtk
 
     def to_vtk(
         obj: PolyData, deepcopy: bool = False, multiblock: bool = False
@@ -37,6 +38,7 @@ else:
         ugrids = []
         for block, c, t, _ in obj._detach_block_data_():
             vtk_cell_id = block.celltype.Geometry.vtk_cell_id
+            t = topology_to_vtk(block.celltype.Geometry, t)
             ugrid = mesh_to_vtk(c, t, vtk_cell_id, deepcopy)
             ugrids.append(ugrid)
 

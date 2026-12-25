@@ -79,6 +79,7 @@ from ..utils.cells.utils import (
     cell_measures,
 )
 from ..utils.topology.topo import detach_mesh_bulk, rewire
+from ..utils.topology.nodeorder import topology_to_vtk
 from ..utils.topology import transform_topology
 from ..utils.tri import _pip_tri_bulk_
 from ..utils.knn import k_nearest_neighbours
@@ -1550,6 +1551,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         """
         coords = self.container.source().coords()
         topo = self.topology().to_numpy()
+        topo = topology_to_vtk(self.Geometry, topo)
         vtkid: int = self.Geometry.vtk_cell_id
         if detach:
             ugrid = mesh_to_vtk(*detach_mesh_bulk(coords, topo), vtkid)

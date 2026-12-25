@@ -18,6 +18,7 @@ else:
 
     from ..helpers import vtk_to_celltype
     from ..utils.space import frames_of_surfaces, frames_of_lines
+    from ..utils.topology.nodeorder import topology_from_vtk
 
     pyVistaLike = Union[pv.PolyData, pv.PointGrid, pv.UnstructuredGrid]
 
@@ -71,6 +72,7 @@ else:
         for vtkid, vtktopo in cells_dict.items():
             if vtkid in celltypes:
                 celltype: CellData = celltypes[vtkid]
+                vtktopo = topology_from_vtk(celltype.Geometry, vtktopo)
 
                 NDIM = celltype.Geometry.number_of_spatial_dimensions
                 if NDIM == 1:

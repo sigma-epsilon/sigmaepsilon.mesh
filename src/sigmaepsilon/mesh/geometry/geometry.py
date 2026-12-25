@@ -64,6 +64,7 @@ class CellGeometry(ABC):
     number_of_spatial_dimensions: ClassVar[int]
     number_of_nodal_variables = 1
     vtk_cell_id: ClassVar[Optional[int]] = None
+    vtk_node_order: ClassVar[Optional[tuple[int, ...]]] = None
     meshio_cell_id: ClassVar[Optional[str]] = None
     boundary_class: ClassVar[Optional["CellGeometry"]] = None
     shape_function_evaluator: ClassVar[Optional[Callable]] = None
@@ -108,6 +109,7 @@ class CellGeometry(ABC):
 
         class CustomClass(base):
             vtk_cell_id = None
+            vtk_node_order = None
             meshio_cell_id = None
             boundary_class = None
             shape_function_evaluator = None
