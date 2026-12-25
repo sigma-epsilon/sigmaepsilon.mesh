@@ -212,14 +212,8 @@ class FieldHolder(metaclass=DataMeta):
                 f"deprecated, use `{cls}[{name!r}]`; it raises AttributeError from 4.0"
             )
             return self._ragged_[name]
-        target = self._legacy_key_target(name)
-        if target is not None and self._has_target(target):
-            warn_change(
-                f"`{cls}.{name}` reads a field of the attribute map, which is "
-                f"deprecated, use `{cls}.{self._replacement(target)}`; it raises "
-                "AttributeError from 4.0"
-            )
-            return as_legacy_array(self._read_target(target))
+        # the public names of the attribute maps that stand for core fields are
+        # properties, so they never get here
         if name in _AWKWARD_ATTRIBUTES:
             warn_change(
                 f"`{cls}.{name}` is an attribute of the Awkward record that held the "
