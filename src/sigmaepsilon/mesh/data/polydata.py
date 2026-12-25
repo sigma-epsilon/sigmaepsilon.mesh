@@ -1588,7 +1588,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         .. versionadded:: 2.3.0
         """
         adj: spmatrix = self.nodal_adjacency_matrix()
-        adj_csr = csr_scipy(adj - scipy_diags(adj.diagonal()))
+        adj_csr = csr_scipy(adj - scipy_diags(adj.diagonal(), dtype=float))
         adj_csr.sum_duplicates()
         adj_csr.eliminate_zeros()
         return adj_csr
