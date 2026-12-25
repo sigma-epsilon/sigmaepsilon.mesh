@@ -19,6 +19,7 @@ else:
 
     from ..data import PolyData
     from ..vtkutils import mesh_to_UnstructuredGrid as mesh_to_vtk
+    from ..utils.topology.nodeorder import topology_to_vtk
 
     pyVistaLike = Union[pv.PolyData, pv.PointGrid, pv.UnstructuredGrid]
 
@@ -49,6 +50,7 @@ else:
         data = []
         for block, c, t, d in obj._detach_block_data_(scalars):
             vtk_cell_id = block.celltype.Geometry.vtk_cell_id
+            t = topology_to_vtk(block.celltype.Geometry, t)
             ugrid = mesh_to_vtk(c, t, vtk_cell_id, deepcopy)
             ugrids.append(ugrid)
             data.append(d)

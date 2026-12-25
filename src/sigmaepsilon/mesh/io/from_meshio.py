@@ -11,6 +11,7 @@ from ..space import CartesianFrame
 
 from ..helpers import meshio_to_celltype, importers
 from ..utils.space import frames_of_surfaces, frames_of_lines
+from ..utils.topology.nodeorder import topology_from_vtk
 
 __all__ = ["from_meshio"]
 
@@ -48,7 +49,7 @@ def from_meshio(
         cbtype = cb.type
         celltype: CellData = celltypes.get(cbtype, None)
         if celltype:
-            topo = np.array(cb.data, dtype=int)
+            topo = topology_from_vtk(celltype.Geometry, np.array(cb.data, dtype=int))
 
             NDIM = celltype.Geometry.number_of_spatial_dimensions
             if NDIM == 1:

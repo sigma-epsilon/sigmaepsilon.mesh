@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pulling a field with location `"cell"` and values of shape `(nE, nNE, ...)` to the points takes them as values at the nodes, as in 3.6, with a `FutureWarning`; from 4.0 it is pulled as one value per cell. Store values at the nodes with `location="node"`.
 - `AkWrapper`, the base class of the data classes, has no storage of its own anymore; creating one warns.
 
+### Fixed
+
+- `L3` cells are written to and read from VTK, PyVista and meshio with their nodes in the order of VTK, which puts the midpoint last. Before, a straight cell of length 2 had a length of 3 in PyVista (#189). A cell type whose order of the nodes isn't the one of VTK declares it in `Geometry.vtk_node_order`; the helpers are in `sigmaepsilon.mesh.utils.topology.nodeorder`.
+
 ## [3.6.1]
 
 ### Added
