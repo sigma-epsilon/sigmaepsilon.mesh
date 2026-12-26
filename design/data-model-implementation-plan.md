@@ -117,7 +117,7 @@ Each phase lists its work packages, the files touched, the tests that close it, 
 
 **Exit:** release 3.6; fem released against it.
 
-### P3. Fields, schemas and storage — release 3.7 (§3.1, §3.2, §3.4, §3.5, §3.8 storage, §6 steps 3, 4 and 7) — in progress
+### P3. Fields, schemas and storage — release 3.7 (§3.1, §3.2, §3.4, §3.5, §3.8 storage, §6 steps 3, 4 and 7) — released in 3.7
 
 | # | Work | Files | Status |
 |---|---|---|---|
@@ -134,16 +134,16 @@ Each phase lists its work packages, the files touched, the tests that close it, 
 
 **Exit:** release 3.7; fem declares its fields in nested `Schema`s.
 
-### P4. Frames — release 3.7 (§3.3, §6 step 4) — not started
+### P4. Frames — release 3.8 (§3.3, §6 step 4) — done
 
-Can be developed in parallel with P3.
+Planned with P3 for 3.7, released in 3.8 together with P5 (point 53).
 
 | # | Work | Files | Status |
 |---|---|---|---|
-| P4.1 | Frame storage in three forms, `shared`, `per_cell`, `indexed` (with `frame_index`), never expanded to `(nE, 3, 3)`. A block created without frames gets the frame of its point cloud. | `data/frames.py` (new), `data/celldata.py` | – |
-| P4.2 | `cd.frames` and `pd.frame` return a new frame object; assignment raises `AttributeError`. Frames of `sigmaepsilon.math` copy their axes on construction, so the returned frame is independent of the block (section 5, point 5). | `data/frames.py`, `data/pointdata.py` | – |
-| P4.3 | Deprecate `PolyData.rotate`, `spin` and `CellData._rotate_` with a warning that names §3.14; removed in 4.0. | `data/polydata.py`, `data/celldata.py` | – |
-| P4.4 | Kernels that need per-cell frames (Jacobians, local coordinates of 1D cells) take the frame storage and expand on the fly or per chunk. | `data/celldata.py`, `utils/` | – |
+| P4.1 | Frame storage in three forms, `shared`, `per_cell`, `indexed` (with `frame_index`), never expanded to `(nE, 3, 3)`. A block created without frames gets the frame of its point cloud. | `data/frames.py` (new), `data/celldata.py` | done |
+| P4.2 | `cd.frames` and `pd.frame` return a new frame object; assignment raises `AttributeError`. Frames of `sigmaepsilon.math` copy their axes on construction, so the returned frame is independent of the block (section 5, point 5). Changed with the user: `cd.frames` stays an array and assignment warns until 4.0 (points 54 and 55). | `data/frames.py`, `data/pointdata.py` | done |
+| P4.3 | Deprecate `PolyData.rotate`, `spin` and `CellData._rotate_` with a warning that names §3.14; removed in 4.0. | `data/polydata.py`, `data/celldata.py` | done |
+| P4.4 | Kernels that need per-cell frames (Jacobians, local coordinates of 1D cells) take the frame storage and expand on the fly or per chunk. | `data/celldata.py`, `utils/` | done |
 
 **Tests:** the examples of §3.3; memory of a shared frame is one set of axes (P0.3); indexed frames with 10⁵ beams and 3 orientations give the same Jacobians as expanded frames.
 
@@ -292,6 +292,14 @@ These came up while mapping the proposal onto the code. None changes a decision 
 52. **Open parts of a declared spec follow the values — decided with the user in the fem port of P3.** Rule 1 of §3.2 fixes a spec once the field exists, but fem rewrites its core fields with other shapes all the time: the results after each analysis (`dofsol`, `reactions`, `forces`, `shapes`) when the number of load cases or modes changes, the loads and the fixity when they are fitted to the degrees of freedom, the mass matrix full or diagonal; and users assign `pd.dofsol = ...` themselves. For a core field, a write that doesn't fit the spec of the earlier writes now completes the declared spec again: what the `Schema` declares (kind, location, the number of items, a declared dtype or shape) is still checked on every write, and only the parts it leaves open (`dtype=None`, `shape=None`) change. A write that fits keeps the spec, so a safe cast keeps the dtype and a uniform value stays uniform. The primary field keeps its spec. User fields are unchanged: their inferred spec is fixed (a mismatch still replaces them with a `FutureWarning` until 4.0). A package that wants a fixed shape declares it. The alternatives were to keep the rule and clear the field before every write (a breaking change for fem users) or a new spec option per field.
 
 ---
+
+53. **P4 ships in 3.8 — decided after 3.7.** 3.7 was released with P3 alone. P4 goes to `dev` before P5, and both are released in 3.8, the last 3.x release with new features.
+54. **`cd.frames` stays an array — decided with the user in P4.2.** The plan said `cd.frames` returns a new `ReferenceFrame`. But code slices the frames and passes them to Numba kernels (`points_of_cells`, fem's `nodal_dcm_bulk`), and a slice of a `ReferenceFrame` is a wrapper of `sigmaepsilon.math` that Numba rejects; a change of return type can't warn either. `cd.frames` returns a read-only array of shape `(nE, d, d)` in 3.x and in 4.0: a view without a copy for the shared form (`np.broadcast_to`) and the per-cell form, a new array for the indexed form. Writing into it raises, so the block can't change, which is what §3.3 asks for. `ReferenceFrame(cd.frames)` gives a frame object. Point 5 no longer applies: there is no copy on every access.
+55. **Assignment of frames warns until 4.0 — decided with the user in P4.2.** Released `solid.fem` 1.x sets `cd.frames` after construction (missing frames of a structure, and the lazy default frames of its beams and shells). Setting the frames warns with `DeprecationWarning` in 3.8 and still sets them, and raises from 4.0 on. Cell types that compute their frames override `_default_frames_()`, which the cells call once, when the frames are first needed. A subclass of 3.6 that computes them in the `frames` property still works: the kernels go through its property.
+56. **`pd.frame` is a copy — decided with the user in P4.2.** `PointData` copies the frame at construction, and `pd.frame` returns a copy, so orienting the frame given to the constructor or the one returned no longer moves the points. Neither change can warn; they are in the changelog and the migration guide. The frames of `sigmaepsilon.math` have no parent, so a copy of the class, the axes, the name and the origin is exact.
+57. **Frames are validated — decided in P4.1.** The axes must be square matrices of finite numbers, and the index integers within the frames given. In 3.7, `to_standard_form` filled the frames of a block without them with NaN, and `PolyData.surface` stored NaN frames for the degenerate triangles of a surface whose points were matched in the wrong frame (points with a rotated frame, as `TriMesh.extrude` gives). Both are fixed: a block without frames gets the frames of its cell type before it is rewired, and `extract_surface` matches the points of the grid in the ambient frame, as `to_vtk` builds it.
+58. **The rotations turn each stored frame once — decided in P4.3.** Until 4.0 removes them, `rotate` and `spin` turn the stored axes and keep the form of the storage, so a shared frame stays shared and indexed frames stay indexed.
+59. **Exports expand the frames — decided in P4.1.** `to_ak`, `to_dataframe`, `to_parquet` and the record of 3.6 hold the frames as `(nE, d, d)`, as before; the forms are saved from 4.0 on with persistence (P7). `_take` keeps the form.
 
 ## 6. Risks
 

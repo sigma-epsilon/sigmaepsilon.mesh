@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file. If you are 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `sigmaepsilon.mesh.data.frames.FrameStorage`: the frames of a cell block are stored in one of three forms, one frame for all cells, one frame per cell, or a few frames and an index per cell, and are not expanded to one set of axes per cell. A block created without frames shares one frame with its points (72 bytes instead of 72 bytes per cell).
+- `frame_index` of the cell constructors: the index of the frame of every cell in `frames`, e.g. `L2(topology=..., frames=axes3, frame_index=orientation)` for 10⁵ beams with 3 orientations.
+- `points_of_cells` takes `frame_index`, and a single frame is no longer expanded to the cells. The local coordinates, the Jacobians, the areas of triangles and the normals of the cells read the stored form of the frames.
+- `CellData._default_frames_()`: the frames of cells created without them; a cell type with frames of its own overrides it.
+
+### Changed
+
+- `cd.frames` returns a read-only array, a view of the stored frames where it can be. Writing into it raises `ValueError`; write to a copy.
+- `PointData` keeps a copy of the frame it is given, and `pd.frame` returns a new frame object, so orienting either no longer moves the points.
+
+### Deprecated
+
+- Setting `cd.frames` after construction: the frames are fixed from 4.0 on. Give them to the constructor.
+- `PolyData.rotate`, `PolyData.spin` and `CellData._rotate_`: they turn the points and the frames of the cells, but no data given in them. Rotate the coordinates before building the mesh, e.g. with `PointCloud.rotate`.
+
+### Fixed
+
+- `PolyData.surface` and `CellData.extract_surface(detach=False)` gave degenerate triangles for points with a rotated frame, as the extrusions of `TriMesh` have: the points of the surface were matched in the wrong frame.
+- `PolyData.to_standard_form` filled the frames of blocks without them with NaN; they get the frames their cell type computes.
+
 ## [3.7.0]
 
 ### Added
