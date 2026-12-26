@@ -36,6 +36,15 @@ The frames of the cells of a block, stored once for all cells, once per cell, or
 .. automodule:: sigmaepsilon.mesh.data.frames
     :members: FrameStorage
 
+Methods on a subtree
+--------------------
+
+The decorator that makes a method of one cell block cascade over the blocks with cells
+of a subtree, in tree order.
+
+.. automodule:: sigmaepsilon.mesh.data.cascade
+    :members: cascade, jagged_rows
+
 Storage
 -------
 

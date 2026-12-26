@@ -57,7 +57,7 @@ class TestScenario3(unittest.TestCase):
         mesh["hex"].config["A", "color"] = "blue"
 
         # lines
-        cdL2 = L2(topology=tL2, frames=frames_of_lines(coords, tL2))
+        cdL2 = L2(topology=tL2, frames=frames_of_lines(coords, tL2), A=1.0)
         mesh["line"] = LineData(cdL2, frame=frame)
         mesh["line"].config["A", "color"] = "red"
         mesh["line"].config["A", "line_width"] = 3

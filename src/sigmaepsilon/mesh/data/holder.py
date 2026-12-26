@@ -67,7 +67,9 @@ class FieldHolder(metaclass=DataMeta):
 
     def _new_store(self) -> FieldStore:
         cls = type(self)
-        return FieldStore(self._field_host, cls.Schema.fields(), primary=cls._primary_)
+        store = FieldStore(self._field_host, cls.Schema.fields(), primary=cls._primary_)
+        store.on_change = self._fields_changed_
+        return store
 
     def _field_host(self) -> FieldHost:
         """What the values of the fields are validated against."""
@@ -257,6 +259,7 @@ class FieldHolder(metaclass=DataMeta):
             if record is not None:
                 self._legacy_load(record)
         store._host = self._field_host
+        store.on_change = self._fields_changed_
         if not state.get("_id_set_") and store.has_value("id", True):
             # ids stored by the mesh before 3.8, they are computed now
             store.remove("id", True)
@@ -267,7 +270,8 @@ class FieldHolder(metaclass=DataMeta):
     def __copy__(self) -> "FieldHolder":
         result = type(self).__new__(type(self))
         result.__dict__.update(self.__dict__)
-        result.__dict__["_store"] = self._store.copy(result._field_host)
+        result.__dict__["_store"] = store = self._store.copy(result._field_host)
+        store.on_change = result._fields_changed_
         result.__dict__["_ragged_"] = dict(self._ragged_)
         return result
 
@@ -663,6 +667,15 @@ class FieldHolder(metaclass=DataMeta):
 
     # --------------------------------------------------------------------------------
     # ids
+
+    def _fields_changed_(self) -> None:
+        """Drops the results the mesh cached from the fields."""
+        owner = self.__dict__.get("_id_owner_")
+        if owner is not None and owner() is not None:  # the data of a two-layer cell
+            owner()._fields_changed_()
+        container = self.__dict__.get("_container")
+        if container is not None:
+            container._clear_cache_()
 
     def _computed_id_(self) -> ndarray | None:
         """

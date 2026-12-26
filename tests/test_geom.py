@@ -39,7 +39,7 @@ class TestPolyData(unittest.TestCase):
         A = CartesianFrame(dim=3)
         _pd = PointData(x=coords, frame=A)
         pd = PolyData(_pd)
-        pd["group1"]["mesh1"] = PolyData(celldata=H27(topology=topo1))
+        pd["group1", "mesh1"] = PolyData(celldata=H27(topology=topo1))
         pd["group2", "mesh2"] = PolyData(celldata=H27(topology=topo2))
         pd.center()
         pd.move(np.array([1.0, 0.0, 0.0]))
@@ -54,9 +54,9 @@ class TestPolyData(unittest.TestCase):
         A = CartesianFrame(dim=3)
         _pd = PointData(x=coords, frame=A)
         pd = PolyData(_pd)
-        pd["A"]["Part1"] = PolyData(H27(topology=topo[:10]))
-        pd["B"]["Part2"] = PolyData(H27(topology=topo[10:-10]))
-        pd["C"]["Part3"] = PolyData(H27(topology=topo[-10:]))
+        pd["A", "Part1"] = PolyData(H27(topology=topo[:10]))
+        pd["B", "Part2"] = PolyData(H27(topology=topo[10:-10]))
+        pd["C", "Part3"] = PolyData(H27(topology=topo[-10:]))
 
     def test_cube(self):
         size = Lx, Ly, Lz = 100, 100, 100
@@ -70,9 +70,9 @@ class TestPolyData(unittest.TestCase):
         part2 = H27(topology=topo[10:-10], frames=GlobalFrame)
         part3 = H27(topology=topo[-10:], frames=GlobalFrame)
 
-        mesh["A"]["Part1"] = PolyData(celldata=part1)
-        mesh["A"]["Part2"] = PolyData(celldata=part2)
-        mesh["A"]["Part3"] = PolyData(celldata=part3)
+        mesh["A", "Part1"] = PolyData(celldata=part1)
+        mesh["A", "Part2"] = PolyData(celldata=part2)
+        mesh["A", "Part3"] = PolyData(celldata=part3)
 
 
 """def test_grid_origo_1(dx, dy, dz):
@@ -110,7 +110,7 @@ def test_volume_H8_2(size, shape):
 
     A = CartesianFrame(dim=3)
     pd = PolyData(coords=coords, frame=A)
-    pd['group1']['mesh1'] = PolyData(topo=topo1)
+    pd['group1', 'mesh1'] = PolyData(topo=topo1)
     pd['group2', 'mesh2'] = PolyData(topo=topo2)
 
     Lx, Ly, Lz = size

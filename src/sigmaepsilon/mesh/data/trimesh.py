@@ -78,7 +78,7 @@ class TriMesh(PolyData):
         """
         x = self.coords()
         assert x.shape[-1] == 3, "This is only available for 3d datasets."
-        return frames_of_surfaces(x, self.topology().to_numpy()[:, :3])
+        return frames_of_surfaces(x, self._local_topology_().to_numpy()[:, :3])
 
     def normals(self) -> np.ndarray:
         """
@@ -113,7 +113,7 @@ class TriMesh(PolyData):
 
         frame = ReferenceFrame(self.celldata.frames[0])
         x = self.coords(target=frame)[:, :2]
-        x, topo = extrude_T3_TET4(x, self.topology().to_numpy()[:, :3], h, N)
+        x, topo = extrude_T3_TET4(x, self._local_topology_().to_numpy()[:, :3], h, N)
         pd = PointData(x=x, frame=frame)
         cd = TET4(topology=topo, frames=frame)
         return PolyData(pd, cd)
@@ -141,7 +141,7 @@ class TriMesh(PolyData):
             Integer array of indices, that together with the edge data
             reconstructs the topology.
         """
-        edges, IDs = unique_topo_data(edges_tri(self.topology().to_numpy()))
+        edges, IDs = unique_topo_data(edges_tri(self._local_topology_().to_numpy()))
         if return_cells:
             return edges, IDs
         else:
@@ -163,7 +163,7 @@ class TriMesh(PolyData):
         :class:`~matplotlib.tri.Triangulation`
         :func:`~sigmaepsilon.mesh.triang.triangulate`
         """
-        coords, topo = self.coords(), self.topology().to_numpy()
+        coords, topo = self.coords(), self._local_topology_().to_numpy()
         if topo.shape[-1] == 6:
             path = np.array([[0, 5, 4], [5, 1, 3], [3, 2, 4], [5, 3, 4]], dtype=int)
             coords, topo = T6_to_T3(coords, topo, path=path)

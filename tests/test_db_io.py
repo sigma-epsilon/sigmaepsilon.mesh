@@ -23,12 +23,12 @@ class TestIO(unittest.TestCase):
         A = StandardFrame(dim=3)
         coords, topo, _ = triangulate(size=(100, 100), shape=(10, 10))
         pd = PointData(x=coords, frame=A)
-        cd = T3(topology=topo)
+        cd = T3(topology=topo, t=1.0)
         tri = TriMesh(pd, cd)
 
         coords, topo = grid(size=(100, 100), shape=(10, 10), eshape="Q4")
         pd = PointData(x=coords, frame=A)
-        cd = Q4(topology=topo, frames=A)
+        cd = Q4(topology=topo, frames=A, t=1.0)
         grid2d = PolyData(pd, cd)
 
         coords, topo = grid(size=(100, 100, 20), shape=(8, 6, 2), eshape="H8")

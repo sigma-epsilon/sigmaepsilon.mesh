@@ -328,7 +328,7 @@ class PointData(AkWrapper, metaclass=DataMeta):
         total = np.zeros(len(self), dtype=float)
         for cd, values in blocks:
             topo = cd.connectivity
-            w = np.broadcast_to(cd.volumes()[:, None], topo.shape)
+            w = np.broadcast_to(cd._weight_volumes_()[:, None], topo.shape)
             np.add.at(total, topo, w)
             w = w.reshape(topo.shape + (1,) * (values.ndim - 2))
             np.add.at(res, topo, w * values)
