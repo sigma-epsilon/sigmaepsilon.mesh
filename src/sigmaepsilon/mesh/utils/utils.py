@@ -175,6 +175,7 @@ def points_of_cells(
     topo: ndarray,
     *,
     local_axes: ndarray = None,
+    frame_index: ndarray = None,
     centralize: bool = True,
     centers: ndarray = None,
 ) -> ndarray:
@@ -195,9 +196,13 @@ def points_of_cells(
         nE : number of elements
         nNE : number of nodes per element
     local_axes: numpy.ndarray
-        Reference frames as a 3d array of shape (..., 3, 3). A single
-        3x3 numpy array or matrices for all elements in 'topo' must be
-        provided.
+        Reference frames as the rows of their axes: a single frame of shape
+        (nD, nD), one for every cell of shape (nE, nD, nD), or the frames that
+        `frame_index` picks from, of shape (k, nD, nD). A single frame is not
+        expanded to the cells.
+    frame_index: numpy.ndarray, Optional
+        The index of the frame of every cell in `local_axes`, of shape (nE,).
+        Default is None.
     centralize: bool, Optional
         If True, and 'local_axes' is not None, the local coordinates are
         returned with respect to the geometric center of each element.
@@ -216,11 +221,11 @@ def points_of_cells(
     points in the same frame.
     """
     if local_axes is not None:
-        local_axes = np.asarray(local_axes)
-        if local_axes.ndim == 2:
-            local_axes = np.ascontiguousarray(
-                np.broadcast_to(local_axes, (topo.shape[0], 3, 3))
-            )
+        local_axes = np.asarray(local_axes, dtype=float)
+        if local_axes.ndim == 3 and frame_index is None and local_axes.strides[0] == 0:
+            # one frame broadcast to all cells
+            local_axes = local_axes[0]
+        local_axes = np.ascontiguousarray(local_axes)
         if centralize:
             if centers is not None:
                 ec = _centralize_cells_coords_2(cells_coords(coords, topo), centers)
@@ -228,6 +233,13 @@ def points_of_cells(
                 ec = _centralize_cells_coords(cells_coords(coords, topo))
         else:
             ec = cells_coords(coords, topo)
+        if frame_index is not None:
+            frame_index = np.ascontiguousarray(frame_index, dtype=np.int64)
+            if local_axes.ndim == 2:
+                local_axes = local_axes[None]
+            return _cells_coords_tr_indexed_(ec, local_axes, frame_index)
+        if local_axes.ndim == 2:
+            return _cells_coords_tr_shared_(ec, local_axes)
         return _cells_coords_tr_(ec, local_axes)
     else:
         if centralize:
@@ -245,6 +257,29 @@ def _cells_coords_tr_(ecoords: ndarray, local_axes: ndarray) -> ndarray:
     res = np.zeros_like(ecoords)
     for i in prange(nE):
         dcm = local_axes[i]
+        for j in prange(nNE):
+            res[i, j, :] = dcm @ ecoords[i, j, :]
+    return res
+
+
+@njit(nogil=True, parallel=True, cache=__cache)
+def _cells_coords_tr_shared_(ecoords: ndarray, dcm: ndarray) -> ndarray:
+    nE, nNE, _ = ecoords.shape
+    res = np.zeros_like(ecoords)
+    for i in prange(nE):
+        for j in prange(nNE):
+            res[i, j, :] = dcm @ ecoords[i, j, :]
+    return res
+
+
+@njit(nogil=True, parallel=True, cache=__cache)
+def _cells_coords_tr_indexed_(
+    ecoords: ndarray, local_axes: ndarray, index: ndarray
+) -> ndarray:
+    nE, nNE, _ = ecoords.shape
+    res = np.zeros_like(ecoords)
+    for i in prange(nE):
+        dcm = local_axes[index[i]]
         for j in prange(nNE):
             res[i, j, :] = dcm @ ecoords[i, j, :]
     return res

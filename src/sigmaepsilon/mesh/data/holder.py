@@ -511,7 +511,7 @@ class FieldHolder(metaclass=DataMeta):
     def _read_target(self, target: tuple[str, str]) -> ndarray:
         kind, name = target
         if kind == "frames":
-            return self._frames_
+            return self._frames_.expand()
         if kind == "data" and name in self._ragged_:
             return self._ragged_[name]
         return self._store.read(name, kind == "core")
@@ -526,7 +526,7 @@ class FieldHolder(metaclass=DataMeta):
             self._ragged_.pop(name, None)
         value = legacy_value(value)
         if kind == "frames":
-            self.frames = value
+            self._set_frames_(value)
         elif kind == "core":
             self._store.write(name, value, core=True)
         else:
@@ -593,7 +593,13 @@ class FieldHolder(metaclass=DataMeta):
         Returns the fields of some items, by their names in the exports, as the `db`
         of a new holder.
         """
-        return {k: self._export_read(k)[indices] for k in self._export_names()}
+        result = {}
+        for name in self._export_names():
+            if self._export_target(name)[0] == "frames":
+                result[name] = self._frames_.take(indices)
+            else:
+                result[name] = self._export_read(name)[indices]
+        return result
 
     def _write_any(self, key: str, value: Any) -> None:
         """Writes a field given by an internal, a public or a plain name."""
@@ -636,4 +642,5 @@ class FieldHolder(metaclass=DataMeta):
         for key, value in columns.items():
             self._legacy_write(key, value)
 
-    _frames_: ndarray | None = None
+    # the frames of cell data, a `FrameStorage`
+    _frames_: Any = None

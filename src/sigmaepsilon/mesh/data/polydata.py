@@ -40,7 +40,9 @@ from ..typing import (
 
 from .._deprecation import (
     DeprecatedClassAttribute,
+    caller_stacklevel,
     renamed_keyword,
+    warn_change,
     warn_deprecated,
 )
 from ._state import deepcopy_from_state
@@ -118,6 +120,16 @@ def _concatenate(arrays: list[ak.Array]) -> ak.Array:
                 array = ak.with_field(array, _nones(len(array)), name)
         filled.append(array[names])
     return ak.concatenate(filled)
+
+
+def _warn_rotation(name: str) -> None:
+    warn_change(
+        f"`PolyData.{name}` is deprecated; it is removed in 4.0. It turns the points "
+        "and the frames of the cells, but no data given in them. Rotate the coordinates "
+        "before building the mesh, for example with `PointCloud(x).rotate(...)`",
+        DeprecationWarning,
+        stacklevel=caller_stacklevel(),
+    )
 
 
 class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
@@ -1079,6 +1091,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         m = map(lambda pb: pb.celldata.fields, cellblocks)
         fields = set(np.concatenate(list(m)))
         for cb in cellblocks:
+            if "frames" in fields and not cb.celldata.has_frames:
+                # the frames the cell type computes, before the topology is rewired
+                cb.celldata._frame_storage_()
             id = cb.source().pointdata.id
             cb.rewire(deep=False, imap=id)
             cb.celldata.id = atleast1d(cim.generate_np(len(cb.celldata)))
@@ -1268,10 +1283,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             _, indices = np.unique(triangles, axis=0, return_index=True)
             triangles = triangles[indices]
 
+        # the frames are in the ambient frame, the points in the frame of the source
         frames = frames_of_surfaces(coords, triangles)
 
         pointtype = self.pointdata_class
-        pd = pointtype(x=coords, frame=frame)
+        pd = pointtype(x=source.points().show(frame), frame=frame)
         cd = Triangle(topology=triangles, pointdata=pd, frames=frames)
 
         return mesh_class(pd, cd)
@@ -1410,6 +1426,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         Rotates and returns the object. Positional and keyword arguments
         not listed here are forwarded to :class:`sigmaepsilon.math.linalg.frame.ReferenceFrame`
 
+        .. deprecated:: 3.8
+            Removed in 4.0. It turns the points and the frames of the cells, but no
+            data given in them. Rotate the coordinates before building the mesh,
+            for example with :meth:`~sigmaepsilon.mesh.space.PointCloud.rotate`.
+
         Parameters
         ----------
         *args
@@ -1427,10 +1448,14 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         >>> from sigmaepsilon.mesh.downloads import download_bunny
         >>> import numpy as np
         >>> bunny = download_bunny(tetra=False, read=True)
-        >>> bunny.rotate("Space", [0, 0, np.pi/2], "xyz")
+        >>> import warnings
+        >>> with warnings.catch_warnings():
+        ...     warnings.simplefilter("ignore", DeprecationWarning)
+        ...     bunny.rotate("Space", [0, 0, np.pi/2], "xyz")
         PolyData({5: PolyData({})})
 
         """
+        _warn_rotation("rotate")
         subject = self if inplace else self.deepcopy()
 
         if subject.is_source():
@@ -1450,6 +1475,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         Like rotate, but rotation happens around centroidal axes. Positional and keyword
         arguments not listed here are forwarded to :class:`sigmaepsilon.math.linalg.frame.ReferenceFrame`
 
+        .. deprecated:: 3.8
+            Removed in 4.0, like :meth:`rotate`.
+
         Parameters
         ----------
         *args
@@ -1467,10 +1495,14 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         >>> from sigmaepsilon.mesh.downloads import download_bunny
         >>> import numpy as np
         >>> bunny = download_bunny(tetra=False, read=True)
-        >>> bunny.spin("Space", [0, 0, np.pi/2], "xyz")
+        >>> import warnings
+        >>> with warnings.catch_warnings():
+        ...     warnings.simplefilter("ignore", DeprecationWarning)
+        ...     bunny.spin("Space", [0, 0, np.pi/2], "xyz")
         PolyData({5: PolyData({})})
 
         """
+        _warn_rotation("spin")
         subject = self if inplace else self.deepcopy()
 
         if subject.is_source():
@@ -1838,7 +1870,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
     def _rotate_attached_cells_(self, *args, **kwargs):
         for block in self.cellblocks(inclusive=True):
-            block.celldata._rotate_(*args, **kwargs)
+            block.celldata._rotate_frames_(*args, **kwargs)
 
     def _in_all_pointdata_(self, key: str) -> bool:
         blocks = self.pointblocks(inclusive=True)

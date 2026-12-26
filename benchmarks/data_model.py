@@ -84,9 +84,10 @@ def bench_frames(n: int) -> dict:
     large = solid_mesh(n)["Solids"].cd
     return {
         "shared_frame_bytes": frame.axes.nbytes,
-        "l2_30_cells_bytes": small.frames.nbytes,
+        # the stored bytes, `frames` is a view without memory of its own
+        "l2_30_cells_bytes": small._frame_storage_().nbytes,
         "h8_cells": len(large),
-        "h8_bytes": large.frames.nbytes,
+        "h8_bytes": large._frame_storage_().nbytes,
     }
 
 

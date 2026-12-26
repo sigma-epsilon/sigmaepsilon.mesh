@@ -22,6 +22,11 @@ class TestScenario1(unittest.TestCase):
         return PolyData(pd, cd)
 
     def test_scenario_1a(self):
+        # `spin` and `rotate` are deprecated, see test_scenario_1b for the new form
+        with self.assertWarns(DeprecationWarning):
+            self._scenario_1a()
+
+    def _scenario_1a(self):
         mesh = PolyData()
 
         mesh["mesh_1"] = self._generate_base_mesh().centralize()
