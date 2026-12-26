@@ -241,6 +241,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._reset_point_data()
         self._reset_cell_data()
         self._parent = None
+        # `DeepDict.__init__` comes later, but the ids can be read before it,
+        # e.g. by `isinstance` against a protocol on Python 3.10
+        self._locked = None
         self._config = None
         self._cid2bid = None  # maps cell indices to block indices
         self._bid2b = None  # maps block indices to block addresses
