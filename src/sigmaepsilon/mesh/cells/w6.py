@@ -13,6 +13,15 @@ from ..utils.cells.w6 import monoms_W6
 class W6(CellData3d):
     """
     Class for 6-noded trilinear wedges.
+
+    Master cell
+    -----------
+    The master cell is the triangle of :class:`T3` in :math:`(r, s)` times the
+    interval :math:`[-1, 1]` of :math:`t`. Nodes 0 to 2 are the corners of the
+    bottom triangle :math:`t = -1`, counterclockwise, and nodes 3 to 5 the corners
+    above them on the top triangle :math:`t = 1`.
+    The master coordinates of the nodes are given by ``Geometry.master_coordinates()``,
+    and :meth:`to_master` maps points to them.
     """
 
     label = "W6"

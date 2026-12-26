@@ -131,11 +131,9 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
 
         mesh._in_all_pointdata_("_")
         mesh._in_all_celldata_("_")
-        dbkey = PointData._dbkey_x_
-        self.assertTrue(mesh._in_all_pointdata_(dbkey))
+        self.assertTrue(mesh._in_all_pointdata_("x"))
         self.assertTrue(mesh._in_all_pointdata_("random_data"))
-        dbkey = CellData._dbkey_nodes_
-        self.assertTrue(mesh._in_all_celldata_(dbkey))
+        self.assertTrue(mesh._in_all_celldata_("connectivity"))
         self.assertTrue(mesh._in_all_celldata_("random_data"))
 
     def test_root(self):

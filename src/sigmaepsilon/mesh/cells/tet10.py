@@ -15,6 +15,15 @@ from ..utils.numint import Gauss_Legendre_Tet_4
 class TET10(CellData3d):
     """
     Class for 10-node tetrahedra.
+
+    Master cell
+    -----------
+    The master cell is the tetrahedron of :class:`TET4`, with the corners (-1/3,
+    -1/3, -1/3), (2/3, -1/3, -1/3), (-1/3, 2/3, -1/3) and (-1/3, -1/3, 2/3). Nodes 0
+    to 3 are the corners and nodes 4 to 9 are the midpoints of the edges 0-1, 1-2,
+    2-0, 0-3, 1-3 and 2-3.
+    The master coordinates of the nodes are given by ``Geometry.master_coordinates()``,
+    and :meth:`to_master` maps points to them.
     """
 
     label = "TET10"

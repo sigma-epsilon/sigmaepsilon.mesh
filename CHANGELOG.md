@@ -5,7 +5,41 @@ All notable changes to this project will be documented in this file. If you are 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.7.0]
+
+### Added
+
+- `sigmaepsilon.mesh.data.fields`: `FieldSpec`, the spec of a field (kind, location, master coordinates of the sample points, dtype, component shape), with a JSON round trip, the inference of a spec from a first value and the validation of values against a spec, including uniform values. The data classes use it from 3.7 on.
+- `FieldStore`, the storage of the fields of point and cell data, with the views `CoreFields` and `UserFields` and their common access API `Fields`: reads return arrays that share memory with the storage, uniform values are expanded on read as read-only views, and every write is validated against the spec of the field.
+- `sigmaepsilon.mesh.data.schema`: a data class declares its core fields in a nested `Schema`, which `DataMeta` merges with the schemas of the bases and replaces with a subclass of `Schema` (`fields()`, `spec()`, `owner()`, `to_json()`). Reusing the name of an inherited field, combining two fields with the same name or hiding an attribute of the class raises `TypeError`. Each field records its owner, the class and the package that declares it, with the schema version of the package (`__schema_version__`, 1 for `sigmaepsilon.mesh`). Every declared field gets a property.
+- `PointData` and `CellData` store their fields in a `FieldStore`: the core fields of their `Schema` (`x`, `activity` and `id` of points; `connectivity`, `activity`, `id` and `ndf` of cells; `A` of 1d cells; `t` of 2d cells) through `core` and their properties, and the user fields through `data`, a mutable mapping with no naming rules. `pd["name"]` is a shortcut for `pd.data["name"]`. The constructors take the core fields by name, and a single value stands in for every item.
+- `CellData.connectivity` and `CellData.has_connectivity`.
+- The parts that the declared spec of a core field leaves open, its dtype or the shape of its values, follow the values: a write that doesn't fit the earlier ones fixes them again, while what the `Schema` declares is checked on every write. The primary field keeps its spec.
+- `del cd.core[name]` clears a core field: its value and the spec fixed by its first write go, so the next write can give it another shape. The field stays declared; the primary field (`x`, `connectivity`) can't be cleared.
+- `CellData.to_master(x, frame=None)`: the cells that contain some points and the master coordinates of the points within them, for every cell type, curved and higher order cells included, and for lines and surfaces in 3d. The helpers are in `sigmaepsilon.mesh.utils.master`.
+- The class docstring of every cell type describes its master cell: the domain and the order of the nodes.
+
+### Changed
+
+- Requires `sigmaepsilon.core` 1.4.1, which no longer hides `FutureWarning` on import: the warnings of 3.7 about the changes of 4.0 are shown.
+- Fields are NumPy arrays, validated on every write. Reads by name return NumPy arrays, which still have a `to_numpy` method until 4.0.
+- Writing the internal name of a core field (`cd["_id"] = ...`) raises `ValueError` instead of overwriting the field, and a user field can have the name of a core field. Until 4.0, `data` rejects the internal names of the attribute maps (`pd.data["__x"] = ...`), which the files of 3.6 still use.
+- `fields` and the exports (`to_dict`, `to_list`, `to_ak`, `to_dataframe`, `to_parquet`, and the ones of `PolyData`) have one column per field, under the plain names of the fields (`x`, `connectivity`, `frames`, `id`, ...) instead of the internal names of 3.6 (`__x`, `_topology`, ...). This is not announced by a warning; see the migration guide. A user field with the name of a core field is exported as `data.<name>`, and `from_parquet` reads the files of both versions.
+- `to_ak` builds the Awkward array from the arrays of the fields instead of going through Python lists, and keeps their regular dimensions: 0.3 ms instead of 2.7 s for 216 000 H8 cells.
+- When the blocks of a mesh are merged, a block without `activity` counts as active.
+- `PointData.pull` and `CellData.pull` read the location of a field from its spec: a field with location `"cell"` has the same value at every node of a cell, a field with location `"node"` one value per node. Cell blocks without the field are left out of `PointData.pull` instead of raising `KeyError`, and the default weights are normalized over the blocks that have it. Fields with components keep their component axes. Fields with location `"master"` raise `NotImplementedError`.
+
+### Deprecated
+
+- `_attr_map_` on data classes, in favour of a nested `Schema`. A class of another package that declares it warns; it is removed in 4.0.
+- `CellData.nodes` and `CellData.has_nodes`, use `connectivity` and `has_connectivity`; the `areas` keyword of the cells, use `A`.
+- The storage API of 3.6: `_wrapped`, `db`, the `_dbkey_*` class attributes, reads by internal name (`pd["__x"]`) and selecting exported fields by one (`to_dataframe(fields=["_topology"])`), `to_numpy()` on field values and positional indexing of data classes (`DeprecationWarning`); reading user fields as attributes, the attributes of the Awkward record, setting attributes that store no data, and ragged user fields (`FutureWarning`). All of them are removed in 4.0.
+- Pulling a field with location `"cell"` and values of shape `(nE, nNE, ...)` to the points takes them as values at the nodes, as in 3.6, with a `FutureWarning`; from 4.0 it is pulled as one value per cell. Store values at the nodes with `location="node"`.
+- `AkWrapper`, the base class of the data classes, has no storage of its own anymore; creating one warns.
+
+### Fixed
+
+- `L3` cells are written to and read from VTK, PyVista and meshio with their nodes in the order of VTK, which puts the midpoint last. Before, a straight cell of length 2 had a length of 3 in PyVista (#189). A cell type whose order of the nodes isn't the one of VTK declares it in `Geometry.vtk_node_order`; the helpers are in `sigmaepsilon.mesh.utils.topology.nodeorder`.
 
 ## [3.6.1]
 

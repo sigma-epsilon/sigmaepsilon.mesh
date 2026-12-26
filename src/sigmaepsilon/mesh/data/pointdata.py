@@ -7,11 +7,11 @@ from awkward import Record as akRecord
 
 from sigmaepsilon.core import classproperty
 from sigmaepsilon.math.linalg import ReferenceFrame as FrameLike
-from sigmaepsilon.math.logical import isboolarray, isintegerarray
 from sigmaepsilon.math.linalg.sparse import csr_matrix
 
-from .._deprecation import renamed_keyword
+from .._deprecation import renamed_keyword, warn_deprecated
 from .akwrapper import AkWrapper
+from .fields import FieldSpec
 from .meta import DataMeta
 from ._state import frame_from_state, frame_to_state
 from ..space import CartesianFrame, PointCloud
@@ -29,13 +29,10 @@ class PointData(AkWrapper, metaclass=DataMeta):
     """
     A class to handle data related to the pointcloud of a polygonal mesh.
 
-    The class is technicall a wrapper around an `awkward.Record` instance.
-
-    .. warning::
-       Internal variables used during calculations begin with two leading underscores. Try
-       to avoid leading double underscores when assigning custom data to a PointData instance,
-       unless you are sure, that it is of no importance for the correct behaviour of the
-       class instances.
+    The core fields are the coordinates `x`, the `activity` and the global indices
+    `id` of the points. Any other field with one value per point is a user field,
+    stored in `data`; ``pd["name"]`` is a shortcut for ``pd.data["name"]``. See
+    :mod:`~sigmaepsilon.mesh.data.fields`.
 
     Parameters
     ----------
@@ -44,11 +41,21 @@ class PointData(AkWrapper, metaclass=DataMeta):
         positional argument. Default is `None`.
     points: numpy.ndarray, Optional
         Same as `x`. Default is `None`.
+    activity: numpy.ndarray or bool, Optional
+        The activity of the points, a bool for each of them or one for all. Default
+        is `None`.
+    id: numpy.ndarray, Optional
+        The global indices of the points. Default is `None`.
     coords: numpy.ndarray, Optional
         Deprecated, use `x`.
     frame: CartesianFrame, Optional
         The coordinate frame the points are understood in. Default is `None`, which
         means the standard global frame (the ambient frame).
+    fields: dict, Optional
+        User fields to add, by name. Default is `None`.
+    **kwargs: dict, Optional
+        Every NumPy array among them with a value for every point is added as a user
+        field.
 
     Example
     -------
@@ -58,10 +65,20 @@ class PointData(AkWrapper, metaclass=DataMeta):
     >>> pd = PointData(x=coords, frame=frame)
     >>> pd.activity = np.ones((len(pd)), dtype=bool)
     >>> pd.id = np.arange(len(pd))
+    >>> pd["temperature"] = np.full(len(pd), 20.0)
+    >>> list(pd.core), list(pd.data)
+    (['x', 'activity', 'id'], ['temperature'])
     """
+
+    class Schema:
+        x = FieldSpec(kind="array", dtype="float64")
+        activity = FieldSpec(kind="scalar", dtype="bool")
+        id = FieldSpec(kind="scalar", dtype="int64")
 
     pointcloud_class: ClassVar[type[PointCloud]] = PointCloud
     _frame_class_ = CartesianFrame
+    _primary_ = "x"
+    # the internal names of the fields until 3.6, see `compat`
     _attr_map_ = {
         "x": "__x",  # coordinates
         "activity": "__activity",  # activity of the points
@@ -85,10 +102,10 @@ class PointData(AkWrapper, metaclass=DataMeta):
 
         if db is not None:
             wrap = db
-        elif wrap is None:
-            fields = {} if fields is None else fields
-            assert isinstance(fields, dict)
 
+        if wrap is not None:
+            self._legacy_load(wrap)
+        else:
             X = None
 
             if len(args) > 0:
@@ -103,13 +120,20 @@ class PointData(AkWrapper, metaclass=DataMeta):
             if not isinstance(X, ndarray):
                 raise TypeError("Coordinates must be specified as a NumPy array!")
 
-            fields[self._dbkey_x_] = X
-            nP = len(X)
+            self.x = X
 
+            core = type(self).Schema.fields()
+            for name in [k for k in kwargs if k in core]:
+                self.core.set(name, kwargs.pop(name))
+
+            nP = len(X)
+            fields = {} if fields is None else dict(fields)
             for k, v in kwargs.items():
-                if isinstance(v, np.ndarray):
-                    if v.shape[0] == nP:
-                        fields[k] = v
+                if isinstance(v, np.ndarray) and len(v) == nP:
+                    fields.setdefault(k, v)
+
+            for k, v in fields.items():
+                self._write_any(k, v)
 
         # coordinate frame
         if not isinstance(frame, FrameLike):
@@ -117,9 +141,8 @@ class PointData(AkWrapper, metaclass=DataMeta):
                 frame = gen_frame(x)
 
         self._frame = frame
-
-        super().__init__(*args, wrap=wrap, fields=fields, **kwargs)
         self._container = container
+        self._apply_defaults()
 
     def __getstate__(self) -> dict:
         # the container is left out, it is set by the container itself
@@ -133,25 +156,24 @@ class PointData(AkWrapper, metaclass=DataMeta):
         self._frame = frame_from_state(state["_frame"])
 
     def __copy__(self) -> "PointData":
-        frame = frame_from_state(frame_to_state(self.frame))
-        result = type(self)(db=self._wrapped, frame=frame)
-
-        for k, v in self.__dict__.items():
-            if k not in result.__dict__:
-                setattr(result, k, v)
-
+        result = super().__copy__()
+        result._frame = frame_from_state(frame_to_state(self.frame))
+        result._container = None
         return result
 
     @classproperty
     def _dbkey_id_(cls) -> str:
+        warn_deprecated(f"{cls.__name__}._dbkey_id_", f"{cls.__name__}.id")
         return cls._attr_map_["id"]
 
     @classproperty
     def _dbkey_x_(cls) -> str:
+        warn_deprecated(f"{cls.__name__}._dbkey_x_", f"{cls.__name__}.x")
         return cls._attr_map_["x"]
 
     @classproperty
     def _dbkey_activity_(cls) -> str:
+        warn_deprecated(f"{cls.__name__}._dbkey_activity_", f"{cls.__name__}.activity")
         return cls._attr_map_["activity"]
 
     @property
@@ -160,7 +182,7 @@ class PointData(AkWrapper, metaclass=DataMeta):
         Returns `True` if the points are equipped with IDs, `False` if
         they are not.
         """
-        return self._dbkey_id_ in self._wrapped.fields
+        return self._store.has_value("id", True)
 
     @property
     def has_x(self) -> bool:
@@ -168,15 +190,15 @@ class PointData(AkWrapper, metaclass=DataMeta):
         Returns `True` if the instance is equipped with coordinates, `False`
         if it isn't.
         """
-        return self._dbkey_x_ in self._wrapped.fields
+        return self._store.has_value("x", True)
 
     @property
     def has_activity(self) -> bool:
         """
-        Returns `True` if the instance is equipped with activity information, ű
+        Returns `True` if the instance is equipped with activity information,
         `False` if it isn't.
         """
-        return self._dbkey_activity_ in self._wrapped.fields
+        return self._store.has_value("activity", True)
 
     @property
     def container(self) -> PolyDataProtocol:
@@ -209,84 +231,6 @@ class PointData(AkWrapper, metaclass=DataMeta):
 
         return result
 
-    @property
-    def activity(self) -> ndarray:
-        """
-        Returns the activity of the points as an 1d NumPy bool array.
-        """
-        return self._wrapped[self._dbkey_activity_].to_numpy()
-
-    @activity.setter
-    def activity(self, value: ndarray) -> None:
-        """
-        Sets the activity of the points with an 1d NumPy bool array.
-        """
-        if not isinstance(value, ndarray):
-            raise TypeError(f"Expected a NumPy array, got {type(value)}.")
-
-        if not isboolarray(value):
-            raise ValueError(f"Expected a boolean array, got dtype {value.dtype}.")
-
-        if not len(value.shape) == 1:
-            raise ValueError("The provided array must be 1 dimensional.")
-
-        if self.has_x and not len(value) == len(self):
-            raise ValueError(
-                f"The provided array contains {len(value)} values, but there are "
-                f"{len(self)} points in the dataset."
-            )
-
-        self._wrapped[self._dbkey_activity_] = value
-
-    @property
-    def x(self) -> ndarray:
-        """
-        Returns the coordinates as a 2d NumPy array.
-        """
-        return self._wrapped[self._dbkey_x_].to_numpy()
-
-    @x.setter
-    def x(self, value: ndarray) -> None:
-        """
-        Sets the coordinates with a 2d NumPy float array.
-        """
-        if not isinstance(value, ndarray):
-            raise TypeError(f"Expected a NumPy array, got {type(value)}")
-
-        if not len(value.shape) == 2:
-            raise ValueError("The provided array must be 2 dimensional.")
-
-        self._wrapped[self._dbkey_x_] = value.astype(float)
-
-    @property
-    def id(self) -> ndarray:
-        """
-        Returns the IDs of the points as an 1d NumPy integer array.
-        """
-        return self._wrapped[self._dbkey_id_].to_numpy()
-
-    @id.setter
-    def id(self, value: ndarray) -> None:
-        """
-        Sets the IDs of the points with an 1d NumPy integer array.
-        """
-        if not isinstance(value, ndarray):
-            raise TypeError(f"Expected a NumPy array, got {type(value)}")
-
-        if not isintegerarray(value):
-            raise ValueError(f"Expected an integer array, got dtype {value.dtype}.")
-
-        if not len(value.shape) == 1:
-            raise ValueError("The provided array must be 1 dimensional.")
-
-        if self.has_x and not len(value) == len(self):
-            raise ValueError(
-                f"The provided array contains {len(value)} values, but there are "
-                f"{len(self)} points in the dataset."
-            )
-
-        self._wrapped[self._dbkey_id_] = value.astype(int)
-
     def pointcloud(self) -> PointCloud:
         """
         Returns the points as an instance of `pointcloud_class`, with the frame and
@@ -304,52 +248,77 @@ class PointData(AkWrapper, metaclass=DataMeta):
 
     def pull(self, key: str, ndf: Union[ndarray, csr_matrix] = None) -> ndarray:
         """
-        Pulls data from the cells in the model. The pulled data is either copied or
-        distributed according to a measure.
+        Collects a field of the cells at the points. The values at the nodes of the
+        cells that meet at a point are averaged, weighted by nodal distribution
+        factors.
+
+        A field with location ``"cell"`` has the same value at every node of a cell,
+        a field with location ``"node"`` has its own value at each node. Cell blocks
+        without the field are left out.
 
         Parameters
         ----------
         key: str
-            A field key to identify data in the databases of the attached
-            CellData instances of the blocks.
+            The name of a field of the cells.
         ndf: Union[numpy.ndarray, csr_matrix], Optional
-            The nodal distribution factors to use. If not provided, the
-            default factors are used. Default is None.
+            The nodal distribution factors of all the cells of the mesh, one row per
+            cell. By default the cells are weighted by their volumes, over the cell
+            blocks that have the field, so the factors of every point sum to one.
+
+        Returns
+        -------
+        numpy.ndarray
+            An array of shape (nP, ...), with one row per point and the component axes
+            of the field. Points that no cell with the field refers to get zeros.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PolyData, PointData, grid
+        >>> from sigmaepsilon.mesh.space import CartesianFrame
+        >>> from sigmaepsilon.mesh.cells import H8
+        >>> frame = CartesianFrame(dim=3)
+        >>> coords, topo = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
+        >>> mesh = PolyData(PointData(x=coords, frame=frame), H8(topology=topo, frames=frame))
+        >>> mesh.celldata["damage"] = np.array([0.0, 1.0])
+        >>> damage = mesh.pointdata.pull("damage")
+        >>> damage.shape, sorted(set(damage.round(3).tolist()))
+        ((12,), [0.0, 0.5, 1.0])
 
         See Also
         --------
+        :func:`~sigmaepsilon.mesh.data.celldata.CellData.pull`
         :func:`~sigmaepsilon.mesh.data.polydata.PolyData.nodal_distribution_factors`
         :func:`~sigmaepsilon.mesh.utils.utils.collect_nodal_data`
         """
         source: PolyDataProtocol = self.container.source()
+        blocks = []
+        for block in source.cellblocks(inclusive=True):
+            values = block.celldata._nodal_values_(key)
+            if values is not None:
+                blocks.append((block.celldata, values))
+        if not blocks:
+            raise KeyError(f"No cell block of the mesh has a field {key!r}")
 
-        if ndf is None:
-            ndf = source.nodal_distribution_factors()
+        shape = (len(self),) + blocks[0][1].shape[2:]
+        res = np.zeros(shape, dtype=float)
 
-        if isinstance(ndf, ndarray):
-            ndf = csr_matrix(ndf)
+        if ndf is not None:
+            if isinstance(ndf, ndarray):
+                ndf = csr_matrix(ndf)
+            for cd, values in blocks:
+                values = np.ascontiguousarray(values, dtype=float)
+                collect_nodal_data(values, cd.connectivity, cd.id, ndf, res)
+            return res
 
-        blocks = list(source.cellblocks(inclusive=True))
-        b = blocks.pop(0)
-        cids = b.celldata.id
-        topo = b.celldata.nodes
-        celldata = b.celldata[key].to_numpy()
-
-        if len(celldata.shape) == 1:
-            nE, nNE = topo.shape
-            celldata = np.repeat(celldata, nNE).reshape(nE, nNE)
-
-        shp = [len(self)] + list(celldata.shape[2:])
-        res = np.zeros(shp, dtype=float)
-        collect_nodal_data(celldata, topo, cids, ndf, res)
-
-        for b in blocks:
-            cids = b.celldata.id
-            topo = b.celldata.nodes
-            celldata = b.celldata[key].to_numpy()
-            if len(celldata.shape) == 1:
-                nE, nNE = topo.shape
-                celldata = np.repeat(celldata, nNE).reshape(nE, nNE)
-            collect_nodal_data(celldata, topo, cids, ndf, res)
-
+        # weights of the cells, normalized over the cells that have the field
+        total = np.zeros(len(self), dtype=float)
+        for cd, values in blocks:
+            topo = cd.connectivity
+            w = np.broadcast_to(cd.volumes()[:, None], topo.shape)
+            np.add.at(total, topo, w)
+            w = w.reshape(topo.shape + (1,) * (values.ndim - 2))
+            np.add.at(res, topo, w * values)
+        touched = total > 0
+        res[touched] /= total[touched].reshape((-1,) + (1,) * (res.ndim - 1))
         return res

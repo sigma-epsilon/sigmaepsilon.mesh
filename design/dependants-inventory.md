@@ -44,17 +44,17 @@ Ported on the branch `refactor/mesh-class-layout` of `solid.fem`.
 
 ### P3 (release 3.7): fields, schemas and storage
 
-- [ ] **`_attr_map_`** (P3.3 → nested `Schema`):
+- [x] **`_attr_map_`** (P3.3 → nested `Schema`): done on the fem branch `refactor/mesh-schema`. The fields are `body_loads`, `initial_strains`, `density`, `fixity`, `C`, `K`, `M`, `B`, `f` on the cells (`activity` is the one of mesh) and `fixity`, `point_loads`, `mass`, `dofsol`, `shapes`, `reactions`, `forces` on the points, with `__schema_version__ = 1` in `sigmaepsilon/solid/fem/__init__.py`.
   - `data/celldata.py:25` declares 10 fields: `body-loads`, `strain-loads`, `density`, `activity`, `fixity`, `K`, `C`, `M`, `B` and `f`, with `_..._` internal names.
   - `data/pointdata.py:76` declares 7 fields: `loads`, `mass`, `fixity`, `dofsol`, `shapes`, `reactions` and `forces`. Except `shapes`, the internal names equal the public ones, so they are unprotected (§2.1).
   - `body-loads` and `strain-loads` aren't valid Python names. The schema needs new names, such as `body_loads`; that is a breaking change for fem users who pass these keys in `fields`.
   - `K` and other caches get `persist=False` (section 4 of the plan).
 - [ ] **`activity`** (decision 6 of the plan): fem's `"activity": "_activity_"` loses to `mesh`'s `_activity` today (§2.2; pinned by `tests/design/test_audit_attr_map.py`). fem drops its own field and uses `mesh`'s. `assemble/linstat.py:80` already reads `mesh.cell_activity()`.
-- [ ] **`_dbkey_*` class properties** (P3.5 shim, removed in 4.0): 42 in `data/celldata.py:39–272` and 11 in `data/pointdata.py:96–248`, plus `cells/allman84.py:281` and `data/element_results.py:412`. They go away with the `Schema`. Tests: 2 hits.
-- [ ] **`_wrapped`, reaching into the Awkward record** (P3.4): `data/celldata.py:82–272` (32 hits), `data/pointdata.py:195–298` (17), `data/element_results.py:102,414,416`, `structure.py:594`.
+- [x] **`_dbkey_*` class properties** (removed on `refactor/mesh-schema`) (P3.5 shim, removed in 4.0): 42 in `data/celldata.py:39–272` and 11 in `data/pointdata.py:96–248`, plus `cells/allman84.py:281` and `data/element_results.py:412`. They go away with the `Schema`. Tests: 2 hits.
+- [x] **`_wrapped`, reaching into the Awkward record** (replaced by `core` and the `has_*` properties on `refactor/mesh-schema`; the shell components share the store of the shell without the computed matrices) (P3.4): `data/celldata.py:82–272` (32 hits), `data/pointdata.py:195–298` (17), `data/element_results.py:102,414,416`, `structure.py:594`.
   - `structure.py:594` and `data/element_results.py:102` test whether a field exists with `pd.__class__._attr_map_["dofsol"] in pd._wrapped.fields`. Replace with a membership test on the fields view (§3.4).
   - Tests: 2 hits.
-- [ ] **`__getattr__`** (P3.4): `data/shellelement.py:135` defines a wrapper around `db` that resolves extra fields and `has_<field>` names. Check it against the end of the Awkward fall-through: the wrapped `db` no longer answers Awkward attributes.
+- [x] **`__getattr__`** (P3.4): the data classes of fem no longer define `__getattr__` (only the modules `cells/catalogue.py` and `material/__init__.py` do, for their own lazy names). `data/shellelement.py:135` defines a wrapper around `db` that resolves extra fields and `has_<field>` names. Check it against the end of the Awkward fall-through: the wrapped `db` no longer answers Awkward attributes.
 
 ### P4 (release 3.7): frames
 

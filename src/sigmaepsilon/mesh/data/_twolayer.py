@@ -41,6 +41,23 @@ class TwoLayerCellData(CellData):
     def _wrapped(self, value: Any) -> NoneType:
         self._db._wrapped = value
 
+    # the fields are the ones of the data
+    @property
+    def _store(self) -> Any:
+        return self._db._store
+
+    @property
+    def _frames_(self) -> Any:
+        return self._db._frames_
+
+    @_frames_.setter
+    def _frames_(self, value: Any) -> NoneType:
+        self._db._frames_ = value
+
+    @property
+    def _ragged_(self) -> Any:
+        return self._db._ragged_
+
     def __getattr__(self, name: str) -> Any:
         if name == "_db":  # not set yet, e.g. while unpickling
             raise AttributeError(name)

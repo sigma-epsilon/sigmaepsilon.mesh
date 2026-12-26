@@ -22,7 +22,8 @@ def test_pickle_keeps_point_and_cell_data(mixed_mesh: PolyData):
     assert loaded.pointdata is not None
     assert np.allclose(loaded.pointdata.x, mixed_mesh.pointdata.x)
     assert loaded["Solids"].celldata is not None
-    assert np.all(loaded["Solids"].celldata.nodes == mixed_mesh["Solids"].celldata.nodes)
+    solids = mixed_mesh["Solids"].celldata
+    assert np.all(loaded["Solids"].celldata.connectivity == solids.connectivity)
 
 
 def test_parquet_export_has_no_reader(mixed_mesh: PolyData, tmp_path):

@@ -21,7 +21,7 @@ def test_set_nodal_distribution_factors(mixed_mesh: PolyData):
 
     cd.set_nodal_distribution_factors(factors)
 
-    assert np.allclose(cd.ndf.to_numpy(), factors)
+    assert np.allclose(cd.ndf, factors)
 
 
 def test_set_nodal_distribution_factors_of_all_cells(mixed_mesh: PolyData):
@@ -31,21 +31,21 @@ def test_set_nodal_distribution_factors_of_all_cells(mixed_mesh: PolyData):
 
     cd.set_nodal_distribution_factors(factors)
 
-    assert np.allclose(cd.ndf.to_numpy(), factors[2:9])
+    assert np.allclose(cd.ndf, factors[2:9])
 
 
 @pytest.mark.parametrize("method", ["to_dict", "to_list"])
 def test_export_does_not_modify_fields_argument(mixed_mesh: PolyData, method):
-    fields = ["_topology"]
+    fields = ["connectivity"]
 
-    getattr(mixed_mesh["Solids"].celldata, method)("_id", fields=fields)
+    getattr(mixed_mesh["Solids"].celldata, method)("id", fields=fields)
 
-    assert fields == ["_topology"]
+    assert fields == ["connectivity"]
 
 
 @pytest.mark.parametrize("method", ["to_dict", "to_list"])
 def test_export_accepts_a_tuple_of_fields(mixed_mesh: PolyData, method):
-    getattr(mixed_mesh["Solids"].celldata, method)("_id", fields=("_topology",))
+    getattr(mixed_mesh["Solids"].celldata, method)("id", fields=("connectivity",))
 
 
 def test_index_manager_uses_up_the_queue_first():

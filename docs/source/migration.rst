@@ -156,6 +156,151 @@ Metaclasses
      - Set ``metaclass=DataMeta``, or subclass ``PointData`` or ``CellData``
 
 
+Fields of data classes
+======================
+
+*Deprecated in 3.7.* A data class declared its fields in ``_attr_map_``, which mapped
+the names of the properties to the internal names of the stored columns. It declares
+them in a nested ``Schema`` now, as ``FieldSpec`` instances, and every field gets a
+property. A class that still sets ``_attr_map_`` works until 4.0 with a warning.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``_attr_map_ = {"density": "_density"}`` and a property that reads
+       ``self._wrapped["_density"]``
+     - ``class Schema: density = FieldSpec(kind="scalar", location="cell")``
+
+.. code-block:: python
+
+   from sigmaepsilon.mesh.data import CellData
+   from sigmaepsilon.mesh.data.fields import FieldSpec
+
+
+   class DenseCells(CellData):
+       class Schema:
+           density = FieldSpec(kind="scalar", location="cell")
+
+The fields a package declares are versioned with the package. Its root module defines
+the version, for example ``__schema_version__ = 1`` in ``mypackage/__init__.py``, and
+a class with fields of its own in a package without one can't be created.
+
+Storage of point and cell data
+==============================
+
+*Changed in 3.7.* Point and cell data used to wrap an Awkward record, whose fields had
+internal names (``"__x"``, ``"_topology"``, ...). Each field is a NumPy array now, a
+**core field** declared in the ``Schema`` of the class or a **user field** in
+``data``. The two are kept apart, so a user field can have any name. The old forms
+work until 4.0, with a warning.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``cd.nodes``, ``cd.has_nodes``
+     - ``cd.connectivity``, ``cd.has_connectivity``; ``cd.topology()`` is unchanged
+   * - ``L2(topology=..., areas=a)``
+     - ``L2(topology=..., A=a)``
+   * - ``pd["temperature"].to_numpy()``
+     - ``pd["temperature"]``, which is a NumPy array
+   * - ``pd.db["temperature"] = values``, ``pd.temperature`` to read it
+     - ``pd["temperature"] = values``, or ``pd.data["temperature"] = values``, and
+       ``pd.data["temperature"]`` to read it
+   * - ``pd["x"]``, ``pd["__x"]``, ``cd["_topology"]``
+     - ``pd.x``, ``cd.connectivity``
+   * - ``cd._wrapped[key]``, ``cd.db``, ``cd._dbkey_nodes_``, ``PointData._dbkey_x_``
+     - ``cd.core`` and ``cd.data``, and the properties of the core fields
+   * - ``pd.temperature = values``, which stored no data
+     - ``pd.data["temperature"] = values``
+   * - attributes of the Awkward record, such as ``cd.layout``
+     - ``cd.to_ak()``
+
+Some behaviour changed with the storage:
+
+- Every write is validated against the spec of the field. The first write of a user
+  field fixes its spec, its dtype and the shape of its values, and casts must be safe:
+  writing floats to the boolean ``activity`` raises ``TypeError``. Until 4.0,
+  ``pd[key] = value`` still replaces a user field with a value that doesn't fit it,
+  with a ``FutureWarning``; delete the field first to give it another spec.
+- A single value stands in for every item, for example ``Q4(topology=..., t=0.5)``
+  stores the thickness once. Reading it returns a read-only array.
+- Writing the internal name of a core field, such as ``cd["_id"] = ...``, raises
+  ``ValueError`` instead of overwriting the global indices. Until 4.0, ``data``
+  rejects every internal name of the attribute maps (``pd.data["__x"] = ...``,
+  ``cd.data["_topology"] = ...``), so that the files of 3.6 still read correctly.
+- Fields hold regular arrays. A ragged user field works until 4.0 with a
+  ``FutureWarning``, and reads as an Awkward array.
+
+Names of the exported fields
+----------------------------
+
+*Changed in 3.7, without a warning.* ``fields``, ``to_dict``, ``to_list``, ``to_ak``,
+``to_dataframe`` and ``to_parquet`` name the core fields by their names instead of
+the internal names of 3.6. The columns of a DataFrame or a parquet file can't warn,
+so code that reads them by an internal name raises ``KeyError``. Rename the columns
+you read:
+
+.. list-table::
+   :header-rows: 1
+
+   * - 3.6
+     - 3.7
+   * - ``"__x"``, ``"__activity"``, ``"__id"``
+     - ``"x"``, ``"activity"``, ``"id"``
+   * - ``"_topology"``, ``"_frames"``, ``"_id"``, ``"_activity"``, ``"_ndf"``
+     - ``"connectivity"``, ``"frames"``, ``"id"``, ``"activity"``, ``"ndf"``
+   * - ``"_areas"``, ``"_t"``
+     - ``"A"``, ``"t"``
+   * - an entry of the ``_attr_map_`` of a subclass, such as ``"_K"``
+     - its public name, ``"K"``
+
+Selecting fields by an internal name, as in ``cd.to_dataframe(fields=["_topology"])``
+or ``cd.to_numpy("_topology")``, still works until 4.0, with a ``DeprecationWarning``.
+A user field with the name of a core field is exported as ``"data.<name>"``.
+``from_parquet`` reads the files of 3.6 and of 3.7. The exports are built from the
+arrays of the fields: ``to_ak`` returns regular dimensions (``3 * float64`` instead of
+``var * float64``) and no longer goes through Python lists.
+
+
+Pulling fields between points and cells
+---------------------------------------
+
+*Changed in 3.7.* ``pd.pull(name)`` and ``cd.pull(name)`` read the location of a cell
+field from its spec. A field with location ``"cell"`` has the same value at every node
+of a cell, and a field with location ``"node"`` has a value at each node. In 3.6 the
+shape of the array decided: an array of shape ``(nE, nNE)`` was taken as values at the
+nodes. Such an array is a field with location ``"cell"`` now, with one value of shape
+``(nNE,)`` per cell. Until 4.0, ``pull`` still takes it as values at the nodes, with a
+``FutureWarning``; from 4.0 it is pulled as one value per cell. Store values at the
+nodes with their location:
+
+.. code-block:: python
+
+    import numpy as np
+    from sigmaepsilon.mesh import PolyData, PointData, grid
+    from sigmaepsilon.mesh.space import CartesianFrame
+    from sigmaepsilon.mesh.cells import H8
+
+    frame = CartesianFrame(dim=3)
+    coords, topo = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
+    mesh = PolyData(PointData(x=coords, frame=frame), H8(topology=topo, frames=frame))
+
+    values = np.random.rand(*topo.shape)
+    mesh.celldata["stress"] = values  # 3.6: values at the nodes
+    mesh.celldata.data.set("stress_at_nodes", values, location="node")  # 3.7
+    mesh.pointdata.pull("stress_at_nodes")
+
+Cell blocks without the field are left out of ``pd.pull`` instead of raising
+``KeyError``, and by default the volumes of the cells are normalized over the blocks
+that have it. A cell field with components, such as one vector per cell, is pulled
+with its component axes, and a point field with components keeps them in
+``cd.pull``. Fields with location ``"master"`` can't be pulled yet.
+
+
 Labels
 ======
 

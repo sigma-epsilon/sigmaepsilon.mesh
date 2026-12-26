@@ -10,7 +10,13 @@ import pytest
 
 from sigmaepsilon.mesh.data.celldata import CellData
 
-pytestmark = pytest.mark.audit("2.2")
+pytestmark = [
+    pytest.mark.audit("2.2"),
+    # the classes here declare attribute maps on purpose, deprecated since 3.7
+    pytest.mark.filterwarnings(
+        r"ignore:.*_attr_map_. is deprecated:DeprecationWarning"
+    ),
+]
 
 
 def test_subclass_entry_of_attribute_map_wins():

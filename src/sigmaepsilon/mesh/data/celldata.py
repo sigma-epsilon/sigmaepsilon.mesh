@@ -1,3 +1,4 @@
+from inspect import signature
 from typing import (
     Union,
     MutableMapping,
@@ -29,7 +30,14 @@ from sigmaepsilon.math.linalg import ReferenceFrame
 from sigmaepsilon.math.utils import to_range_1d
 from sigmaepsilon.math.linalg.sparse import csr_matrix
 
-from .._deprecation import deprecated_names, renamed_keyword, warn_deprecated
+from .._deprecation import (
+    RenamedProperty,
+    caller_stacklevel,
+    deprecated_names,
+    renamed_keyword,
+    warn_change,
+    warn_deprecated,
+)
 from ..typing import (
     PolyDataProtocol,
     PointDataProtocol,
@@ -38,6 +46,7 @@ from ..typing import (
     PointDataT,
 )
 from .akwrapper import AkWrapper, AwkwardLike
+from .fields import FieldHost, FieldSpec
 from .meta import DataMeta
 from ..space import PointCloud, CartesianFrame
 from ..utils import (
@@ -70,11 +79,18 @@ from ..utils.cells.utils import (
     cell_measures,
 )
 from ..utils.topology.topo import detach_mesh_bulk, rewire
+from ..utils.topology.nodeorder import topology_to_vtk
 from ..utils.topology import transform_topology
 from ..utils.tri import _pip_tri_bulk_
 from ..utils.knn import k_nearest_neighbours
 from ..utils.space import index_of_closest_point, frames_of_lines, frames_of_surfaces
 from ..utils.numint import Quadrature
+from ..utils.master import (
+    candidate_pairs,
+    inside_master,
+    master_domain,
+    newton_to_master,
+)
 from ..vtkutils import mesh_to_UnstructuredGrid as mesh_to_vtk
 from ..topoarray import TopologyArray
 from ..config import __haspyvista__
@@ -100,8 +116,14 @@ __all__ = ["CellData", "CellData1d", "CellData2d", "CellData3d"]
 class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
     """
     Base class of all cell types. An instance is a block of cells of the same type:
-    it holds the data of the cells (the topology, the frames and any other field with
-    a value for every cell), and provides the operations on them.
+    it holds the data of the cells (the connectivity, the frames and any other field
+    with a value for every cell), and provides the operations on them.
+
+    The core fields are the `connectivity` (the indices of the nodes of the cells),
+    the `activity`, the global indices `id` and the nodal distribution factors `ndf`
+    of the cells; 1d cells add the cross-sectional area `A` and 2d cells the thickness
+    `t`. Any other field is a user field, stored in `data`; ``cd["name"]`` is a
+    shortcut for ``cd.data["name"]``. See :mod:`~sigmaepsilon.mesh.data.fields`.
 
     The class itself has no cell type, and it is not intended to be used directly.
     Cell types derive from :class:`CellData1d`, :class:`CellData2d` or
@@ -111,24 +133,27 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
     Parameters
     ----------
     topology: numpy.ndarray, Optional
-        2d integer array representing node indices. It can also be the first
-        positional argument. Default is None.
+        2d integer array of the indices of the nodes of the cells, stored as the
+        field `connectivity`. It can also be the first positional argument, or be
+        given as `connectivity`. Default is None.
     frames: numpy.ndarray or ReferenceFrame, Optional
         Coordinate axes representing cartesian coordinate frames, one for every cell
         or one for all of them. Default is None.
-    activity: numpy.ndarray, Optional
-        1d boolean array describing the activity of the cells.
+    activity: numpy.ndarray or bool, Optional
+        The activity of the cells, a bool for each of them or one for all.
     t: numpy.ndarray or float, Optional
-        1d float array of thicknesses. Only for 2d cells.
+        The thicknesses of the cells, one for each or one for all. Only for 2d cells.
         Default is None.
+    A: numpy.ndarray or float, Optional
+        The cross-sectional areas of the cells, one for each or one for all. Only for
+        1d cells. Default is None.
     areas: numpy.ndarray or float, Optional
-        1d float array of cross sectional areas. Only for 1d cells.
-        Default is None.
+        Deprecated, use `A`.
     i: numpy.ndarray, Optional
         The (global) indices of the cells. Default is None.
     fields: dict, Optional
-        Every value of this dictionary is added to the dataset.
-        Default is `None`.
+        Every value of this dictionary is added to the dataset, as the core field of
+        the same name or as a user field. Default is `None`.
     pointdata: PointData, Optional
         The data of the points the topology refers to. It is set by the mesh the
         cells are added to. Default is None.
@@ -136,13 +161,12 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         The block of the mesh that holds the cells. It is set by the mesh the cells
         are added to. Default is None.
     wrap, db: awkward.Array or CellData, Optional
-        Existing data to use instead of creating a new database. Default is None.
+        Existing data to use instead of the arguments above. Default is None.
     topo: numpy.ndarray, Optional
         Deprecated, use `topology`.
     **kwargs: dict, Optional
-        For every key and value pair where the value is a numpy array
-        with a matching shape (has entries for all cells), the key
-        is considered as a field and the value is added to the database.
+        The core fields of the class by name, such as `t` of 2d cells. Every other
+        NumPy array with a value for every cell is added as a user field.
 
     Examples
     --------
@@ -160,6 +184,8 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
     >>> cells["load"] = np.array([3.0])
     >>> "load" in cells
     True
+    >>> list(cells.core), list(cells.data)
+    (['connectivity', 't', 'id'], ['load'])
 
     See Also
     --------
@@ -174,6 +200,16 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
     # required number of spatial dimensions of the geometry, or None for any
     _geometry_dimension_: ClassVar[Optional[int]] = None
 
+    class Schema:
+        connectivity = FieldSpec(kind="array", location="cell", dtype="int64")
+        activity = FieldSpec(kind="scalar", location="cell", dtype="bool")
+        id = FieldSpec(kind="scalar", location="cell", dtype="int64")
+        ndf = FieldSpec(kind="scalar", location="node", dtype="float64")
+
+    _cell_data_ = True
+    _primary_ = "connectivity"
+    _legacy_aliases_ = {"nodes": "connectivity", "areas": "A"}
+    # the internal names of the fields until 3.6, see `compat`
     _attr_map_ = {
         "nodes": "_topology",  # node indices
         "frames": "_frames",  # coordinate frames
@@ -203,78 +239,88 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         wrap: Optional[Union[AwkwardLike, "CellData", NoneType]] = None,
         topology: Optional[Union[ndarray, NoneType]] = None,
         fields: Optional[Union[dict, NoneType]] = None,
-        activity: Optional[Union[ndarray, NoneType]] = None,
+        activity: Optional[Union[ndarray, bool, NoneType]] = None,
         frames: Optional[Union[ndarray, ReferenceFrame, NoneType]] = None,
         areas: Optional[Union[ndarray, float, NoneType]] = None,
-        t: Optional[Union[ndarray, float, NoneType]] = None,
         db: Optional[Union[AwkwardLike, "CellData", NoneType]] = None,
         i: Optional[Union[ndarray, NoneType]] = None,
         pointdata: Optional[Union[PointDataT, NoneType]] = None,
         container: Optional[Union[PolyDataT, NoneType]] = None,
         topo: Optional[Union[ndarray, NoneType]] = None,
+        connectivity: Optional[Union[ndarray, NoneType]] = None,
         **kwargs,
     ):
         topology = renamed_keyword(self, "topo", topo, "topology", topology)
+        if topology is not None and connectivity is not None:
+            raise TypeError("Use one of 'topology' and 'connectivity'.")
+        if connectivity is None:
+            connectivity = topology
+        if areas is not None:
+            kwargs["A"] = renamed_keyword(self, "areas", areas, "A", kwargs.get("A"))
 
         self._pointdata = pointdata
         self._container = container
 
-        fields = {} if fields is None else fields
-        assert isinstance(fields, dict)
-        if len(fields) > 0:
-            attr_map = self._attr_map_
-            fields = {attr_map.get(k, k): v for k, v in fields.items()}
-
-        # cell indices
-        if isinstance(i, ndarray):
-            kwargs[self._dbkey_id_] = i
-
         if db is not None:
             wrap = db
 
-        if isinstance(wrap, AkWrapper):
-            wrap = wrap._wrapped
+        if wrap is not None:
+            self._legacy_load(wrap)
+        else:
+            if len(args) > 0 and isinstance(args[0], ndarray):
+                connectivity = args[0]
 
-        if wrap is None:
-            nodes = None
-            if len(args) > 0:
-                if isinstance(args[0], ndarray):
-                    nodes = args[0]
-            else:
-                nodes = topology
+            if isinstance(connectivity, ndarray):
+                self.connectivity = connectivity
 
-            if isinstance(activity, ndarray):
-                fields[self._dbkey_activity_] = activity
+            if activity is not None:
+                self.activity = activity
 
-            if isinstance(nodes, ndarray):
-                fields[self._dbkey_nodes_] = nodes
-                N = nodes.shape[0]
+            if isinstance(i, ndarray):
+                self.id = i
+
+            core = type(self).Schema.fields()
+            for name in [k for k in kwargs if k in core]:
+                self.core.set(name, kwargs.pop(name))
+
+            fields = {} if fields is None else dict(fields)
+            if self.has_connectivity:
+                N = len(self)
                 for k, v in kwargs.items():
-                    if isinstance(v, ndarray):
-                        if v.shape[0] == N:
-                            fields[k] = v
+                    if isinstance(v, ndarray) and v.shape[0] == N:
+                        fields.setdefault(k, v)
 
-            if isinstance(areas, np.ndarray):
-                fields[self._dbkey_areas_] = areas
+            for k, v in fields.items():
+                self._write_any(k, v)
 
-        super().__init__(*args, wrap=wrap, fields=fields, **kwargs)
+        if frames is not None and self._store.n_items is not None:
+            if isinstance(frames, (ReferenceFrame, ndarray)):
+                self.frames = frames
+            else:
+                raise TypeError(
+                    "'frames' must be a NumPy array, or a "
+                    "sigmaepsilon.math.linalg.ReferenceFrame instance."
+                )
 
-        if self._wrapped is not None:
-            if frames is not None:
-                if isinstance(frames, (ReferenceFrame, ndarray)):
-                    self.frames = frames
-                else:
-                    msg = (
-                        "'frames' must be a NumPy array, or a ",
-                        "sigmaepsilon.math.linalg.ReferenceFrame instance.",
-                    )
-                    raise TypeError(msg)
+        self._apply_defaults()
 
-            if t is not None:
-                self.t = t
-
-            if areas is not None:
-                self.A = areas
+    def _field_host(self) -> FieldHost:
+        store = self._store
+        nodes = None
+        if store.has_value("connectivity", True):
+            connectivity = store.read("connectivity", True, resolve=False)
+            if connectivity.ndim == 2:
+                nodes = connectivity.shape[1]
+        geometry = getattr(type(self), "Geometry", None)
+        if nodes is None and geometry is not None:
+            nodes = getattr(geometry, "number_of_nodes", None)
+        master_dim = getattr(geometry, "number_of_spatial_dimensions", None)
+        return FieldHost(
+            n_items=store.n_items or 0,
+            cell_data=True,
+            nodes_per_cell=nodes,
+            master_dim=master_dim,
+        )
 
     def __getstate__(self) -> dict:
         # the container is left out, it is set by the container itself
@@ -283,8 +329,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         return state
 
     def __copy__(self) -> "CellData":
-        result = type(self).__new__(type(self))
-        result.__dict__.update(self.__dict__)
+        result = super().__copy__()
         result._container = None
         return result
 
@@ -300,7 +345,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
     @db.setter
     def db(self, value: Union[AwkwardLike, "CellData"]) -> None:
         warn_deprecated("CellData.db")
-        self._wrapped = value._wrapped if isinstance(value, AkWrapper) else value
+        self._legacy_load(value)
 
     @property
     def pointdata(self) -> PointDataT:
@@ -336,74 +381,71 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
 
     @classproperty
     def _dbkey_nodes_(cls) -> str:
+        warn_deprecated(f"{cls.__name__}._dbkey_nodes_", f"{cls.__name__}.connectivity")
         return cls._attr_map_["nodes"]
 
     @classproperty
     def _dbkey_frames_(cls) -> str:
+        warn_deprecated(f"{cls.__name__}._dbkey_frames_", f"{cls.__name__}.frames")
         return cls._attr_map_["frames"]
 
     @classproperty
     def _dbkey_areas_(cls) -> str:
+        warn_deprecated(f"{cls.__name__}._dbkey_areas_", f"{cls.__name__}.A")
         return cls._attr_map_["areas"]
 
     @classproperty
     def _dbkey_thickness_(cls) -> str:
+        warn_deprecated(f"{cls.__name__}._dbkey_thickness_", f"{cls.__name__}.t")
         return cls._attr_map_["t"]
 
     @classproperty
     def _dbkey_activity_(cls) -> str:
+        warn_deprecated(f"{cls.__name__}._dbkey_activity_", f"{cls.__name__}.activity")
         return cls._attr_map_["activity"]
 
     @classproperty
     def _dbkey_ndf_(cls) -> str:
+        warn_deprecated(f"{cls.__name__}._dbkey_ndf_", f"{cls.__name__}.ndf")
         return cls._attr_map_["ndf"]
 
     @classproperty
     def _dbkey_id_(cls) -> str:
+        warn_deprecated(f"{cls.__name__}._dbkey_id_", f"{cls.__name__}.id")
         return cls._attr_map_["id"]
 
     @property
+    def has_connectivity(self) -> bool:
+        """`True` if the connectivity of the cells is set."""
+        return self._store.has_value("connectivity", True)
+
+    @property
     def has_nodes(self) -> bool:
-        return self._dbkey_nodes_ in self._wrapped.fields
+        """Deprecated, use :attr:`has_connectivity`."""
+        warn_deprecated("CellData.has_nodes", "CellData.has_connectivity")
+        return self.has_connectivity
 
     @property
     def has_id(self) -> bool:
-        return self._dbkey_id_ in self._wrapped.fields
+        """`True` if the global indices of the cells are set."""
+        return self._store.has_value("id", True)
 
     @property
     def has_frames(self) -> bool:
-        return self._dbkey_frames_ in self._wrapped.fields
+        """`True` if the frames of the cells are set."""
+        return self._frames_ is not None
 
     @property
     def has_thickness(self) -> bool:
-        return self._dbkey_thickness_ in self._wrapped.fields
+        """`True` if the thicknesses of the cells are set, only for 2d cells."""
+        return self._store.has_value("t", True)
 
     @property
     def has_areas(self) -> bool:
-        return self._dbkey_areas_ in self._wrapped.fields
+        """`True` if the cross-sectional areas of the cells are set, only for 1d cells."""
+        return self._store.has_value("A", True)
 
-    @property
-    def fields(self) -> Iterable[str]:
-        """Returns the fields in the database object."""
-        return self._wrapped.fields
-
-    @property
-    def nodes(self) -> ndarray:
-        """Returns the topology of the cells."""
-        return self._wrapped[self._dbkey_nodes_].to_numpy()
-
-    @nodes.setter
-    def nodes(self, value: ndarray) -> None:
-        """
-        Sets the topology of the cells.
-
-        Parameters
-        ----------
-        value: numpy.ndarray
-            A 2d integer array.
-        """
-        assert isinstance(value, ndarray)
-        self._wrapped[self._dbkey_nodes_] = value
+    nodes = RenamedProperty("connectivity")
 
     @property
     def frames(self) -> ndarray:
@@ -428,7 +470,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
                     "Invalid Geometry class. The 'number of spatial dimensions'"
                     " must be 1, 2 or 3."
                 )
-        return self._wrapped[self._dbkey_frames_].to_numpy()
+        return self._frames_
 
     @frames.setter
     def frames(self, value: Union[ReferenceFrame, ndarray]) -> None:
@@ -447,88 +489,16 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         else:
             raise TypeError(f"Expected ndarray or ReferenceFrame, got {type(value)}.")
 
-        frames = atleast3d(frames)
+        frames = atleast3d(np.asarray(frames, dtype=float))
 
         if len(frames) == 1:
-            frames = repeat(frames[0], len(self._wrapped))
-        else:
-            assert len(frames) == len(self._wrapped)
+            frames = repeat(frames[0], len(self))
+        elif len(frames) != len(self):
+            raise ValueError(
+                f"Expected one frame or {len(self)} frames, got {len(frames)}."
+            )
 
-        self._wrapped[self._dbkey_frames_] = frames
-
-    @property
-    def t(self) -> ndarray:
-        """Returns the thicknesses of the cells."""
-        return self._wrapped[self._dbkey_thickness_].to_numpy()
-
-    @t.setter
-    def t(self, value: Union[float, int, ndarray]):
-        """Returns the thicknesses of the cells."""
-        if isinstance(value, (int, float)):
-            value = np.full(len(self), value)
-        self._wrapped[self._dbkey_thickness_] = value
-
-    @property
-    def A(self) -> ndarray:
-        """Returns the thicknesses of the cells."""
-        return self._wrapped[self._dbkey_areas_].to_numpy()
-
-    @A.setter
-    def A(self, value: Union[float, int, ndarray]):
-        """Returns the thicknesses of the cells."""
-        if isinstance(value, (int, float)):
-            value = np.full(len(self), value)
-        self._wrapped[self._dbkey_areas_] = value
-
-    @property
-    def id(self) -> ndarray:
-        """Returns reference indices of the cells."""
-        return self._wrapped[self._dbkey_id_].to_numpy()
-
-    @id.setter
-    def id(self, value: ndarray) -> None:
-        """
-        Sets reference indices of the cells.
-
-        Parameters
-        ----------
-        value: numpy.ndarray
-            An 1d integer array.
-        """
-        if isinstance(value, int):
-            if len(self) == 1:
-                value = np.array(
-                    [
-                        value,
-                    ],
-                    dtype=int,
-                )
-            else:
-                raise ValueError(f"Expected an array, got {type(value)}")
-
-        if not isinstance(value, ndarray):
-            raise TypeError(f"Expected ndarray, got {type(value)}")
-
-        self._wrapped[self._dbkey_id_] = value
-
-    @property
-    def activity(self) -> ndarray:
-        """Returns a 1d boolean array of cell activity."""
-        return self._wrapped[self._dbkey_activity_].to_numpy()
-
-    @activity.setter
-    def activity(self, value: ndarray):
-        """
-        Sets cell activity with a 1d boolean array.
-
-        Parameters
-        ----------
-        value: numpy.ndarray
-            An 1d bool array.
-        """
-        if isinstance(value, bool):
-            value = np.full(len(self), value, dtype=bool)
-        self._wrapped[self._dbkey_activity_] = value
+        self._frames_ = frames
 
     def set_nodal_distribution_factors(self, factors: ndarray, key: str = None) -> None:
         """
@@ -542,16 +512,16 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             cells of the mesh. In the latter case, the rows of the block are
             selected using the global indices of its cells.
         key: str, Optional
-            A key used to store the values in the database. This makes you able
-            to use more nodal distribution strategies in one model.
-            If not specified, a default key is used.
+            The name of the field that stores the values, as in :attr:`fields`. This
+            makes you able to use more nodal distribution strategies in one model.
+            If not specified, the values are stored in :attr:`ndf`.
         """
+        if len(factors) != len(self):
+            factors = factors[self.id]
         if key is None:
-            key = self._dbkey_ndf_
-        if len(factors) != len(self._wrapped):
-            self._wrapped[key] = factors[self.id]
+            self.ndf = factors
         else:
-            self._wrapped[key] = factors
+            self._write_field(key, factors)
 
     @property
     def container(self) -> PolyDataT:
@@ -590,44 +560,111 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         self, data: Union[str, ndarray], ndf: Union[ndarray, csr_matrix] = None
     ) -> ndarray:
         """
-        Pulls data from the attached pointdata. The pulled data is either copied or
-        distributed according to a measure.
+        Distributes a field of the points to the nodes of the cells. The values are
+        either copied or scaled by nodal distribution factors.
 
         Parameters
         ----------
         data: str or numpy.ndarray
-            Either a field key to identify data in the database of the attached
-            PointData, or a NumPy array.
+            The name of a field of the point data the topology of the block refers
+            to, or a NumPy array with one row per point.
         ndf: numpy.ndarray or csr_matrix, Optional
             The nodal distribution factors, which are the shares of the nodal values
             that the cells get. They are given either for the nodes of every cell, as
             an array of the same shape as the topology, or as a sparse matrix. By
             default every cell gets the full values, which is a copy.
 
+        Returns
+        -------
+        numpy.ndarray
+            An array of shape (nE, nNE, nX) for a field with one number per point,
+            where nE is the number of cells, nNE the number of nodes per cell and
+            nX = 1, or (nE, nNE, ...) with the component axes of the field.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PolyData, PointData, grid
+        >>> from sigmaepsilon.mesh.space import CartesianFrame
+        >>> from sigmaepsilon.mesh.cells import H8
+        >>> frame = CartesianFrame(dim=3)
+        >>> coords, topo = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
+        >>> mesh = PolyData(PointData(x=coords, frame=frame), H8(topology=topo, frames=frame))
+        >>> mesh.pointdata["temperature"] = coords[:, 0]
+        >>> mesh.celldata.pull("temperature").shape
+        (2, 8, 1)
+        >>> mesh.pointdata["velocity"] = np.zeros((len(coords), 3))
+        >>> mesh.celldata.pull("velocity").shape
+        (2, 8, 3)
+
         See Also
         --------
+        :func:`~sigmaepsilon.mesh.data.pointdata.PointData.pull`
         :func:`~sigmaepsilon.mesh.utils.utils.distribute_nodal_data_bulk`
         :func:`~sigmaepsilon.mesh.utils.utils.distribute_nodal_data_sparse`
         """
         if isinstance(data, str):
-            pd = self.source().pointdata
-            nodal_data = pd[data].to_numpy()
-        else:
-            assert isinstance(  # nosec B101
-                data, ndarray
-            ), "'data' must be a string or a NumPy array."
+            pd = (
+                self.pointdata
+                if self.pointdata is not None
+                else self.source().pointdata
+            )
+            nodal_data = np.asarray(pd._read_field(data))
+        elif isinstance(data, ndarray):
             nodal_data = data
-        topo = self.nodes
+        else:
+            raise TypeError(
+                f"'data' must be a string or a NumPy array, got {type(data).__name__}"
+            )
+        topo = self.connectivity
+        nE, nNE = topo.shape
+        components = nodal_data.shape[1:] if nodal_data.ndim > 1 else (1,)
+        nodal_data = np.ascontiguousarray(nodal_data, dtype=float).reshape(
+            len(nodal_data), -1
+        )
         if ndf is None:
             ndf = np.ones_like(topo).astype(float)
-        if len(nodal_data.shape) == 1:
-            nodal_data = atleast2d(nodal_data, back=True)
         if isinstance(ndf, ndarray):
             d = distribute_nodal_data_bulk(nodal_data, topo, ndf)
         else:
             d = distribute_nodal_data_sparse(nodal_data, topo, self.id, ndf)
-        # nE, nNE, nDATA
-        return d
+        return d.reshape((nE, nNE) + tuple(components))
+
+    def _nodal_values_(self, key: str) -> ndarray | None:
+        """
+        The values of a field at the nodes of the cells, of shape (nE, nNE, ...), or
+        None if the block has no such field. A field with location ``"cell"`` has the
+        same value at every node of a cell.
+        """
+        try:
+            name = self._export_key(key)
+        except KeyError:
+            return None
+        values = np.asarray(self._export_read(name))
+        spec = self._export_spec(name)
+        location = "cell" if spec is None else spec.location
+        nNE = self.connectivity.shape[1]
+        if location == "master":
+            raise NotImplementedError(
+                f"The field {key!r} of `{type(self).__name__}` has values at sample "
+                'points (location="master"); only fields with location "cell" or '
+                '"node" can be pulled to the points'
+            )
+        if location == "node":
+            return values
+        if values.ndim > 1 and values.shape[1] == nNE:
+            warn_change(
+                f"Pulling the field {key!r} of `{type(self).__name__}`, which has one "
+                f"value of shape {values.shape[1:]} per cell, takes its values as the "
+                f"values at the {nNE} nodes of the cells, as in 3.6; store values at "
+                f'the nodes with `data.set({key!r}, values, location="node")`. '
+                'From 4.0 a field with location "cell" is pulled as one value per '
+                "cell",
+                FutureWarning,
+                stacklevel=caller_stacklevel(),
+            )
+            return values
+        return np.repeat(values[:, None], nNE, axis=1)
 
     def _get_cell_slicer(
         self, cells: Optional[Union[int, Iterable[int]]] = None
@@ -837,7 +874,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         Reverse the order of nodes of the topology.
         """
         topo = self.topology().to_numpy()
-        self.nodes = np.flip(topo, axis=1)
+        self.connectivity = np.flip(topo, axis=1)
         return self
 
     def measures(self, *args, **kwargs) -> ndarray:
@@ -1086,8 +1123,8 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         the cells as either a :class:`~sigmaepsilon.mesh.topoarray.TopologyArray`
         or `None` if the topology is not specified yet.
         """
-        if self.has_nodes:
-            return TopologyArray(self.nodes)
+        if self.has_connectivity:
+            return TopologyArray(self.connectivity)
         else:  # pragma: no cover
             return None
 
@@ -1118,7 +1155,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             imap = self.source().pointdata.id
         topo = self.topology().to_array().astype(int)
         topo = rewire(topo, imap, invert=invert).astype(int)
-        self.nodes = topo
+        self.connectivity = topo
         return self
 
     def glob_to_loc(self, x: Union[Iterable, ndarray]) -> ndarray:
@@ -1326,6 +1363,132 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         else:
             raise NotImplementedError
 
+    def to_master(
+        self,
+        x: Union[Iterable, ndarray],
+        frame: Optional[Union[ReferenceFrame, None]] = None,
+        *,
+        tol: float = 1e-8,
+        max_iter: int = 20,
+    ) -> Tuple[ndarray, ndarray]:
+        """
+        Returns the cells that contain some points, and the master coordinates of
+        the points within them.
+
+        The master coordinates are found with Newton's method on the isoparametric
+        map of the cells, so curved and higher order cells are handled exactly. The
+        master cell of each cell type is described in the docstring of its class.
+
+        Parameters
+        ----------
+        x: Iterable or numpy.ndarray
+            The coordinates of the points, of shape (nP, nD), or (nD,) for one point.
+        frame: ReferenceFrame, Optional
+            The frame of the coordinates. Default is None, which means the frame of
+            the point cloud of the block.
+        tol: float, Optional
+            A point is in a cell if its master coordinates are in the master cell
+            within `tol`, and its distance from the cell is at most `tol` times the
+            diagonal of the bounding box of the cell. The latter matters for lines
+            and surfaces in 3d, whose points must lie on them. Default is 1e-8.
+        max_iter: int, Optional
+            The maximum number of Newton iterations. Default is 20.
+
+        Returns
+        -------
+        numpy.ndarray
+            The block-local index of the cell that contains each point, of shape
+            (nP,), and -1 for points outside the block. A point on the boundary of
+            several cells gets the one with the smallest index.
+        numpy.ndarray
+            The master coordinates of the points, of shape (nP, nDM) where nDM is the
+            number of dimensions of the cells, and NaN for points outside the block.
+
+        Notes
+        -----
+        Lines and surfaces in 3d use the Gauss-Newton form of the iteration.
+
+        References
+        ----------
+        .. [1] O. C. Zienkiewicz, R. L. Taylor and J. Z. Zhu, The Finite Element
+           Method: Its Basis and Fundamentals, 7th ed., Butterworth-Heinemann, 2013.
+        .. [2] J. Nocedal and S. J. Wright, Numerical Optimization, 2nd ed.,
+           Springer, 2006, doi:10.1007/978-0-387-40065-5.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PolyData, PointData, grid
+        >>> from sigmaepsilon.mesh.space import CartesianFrame
+        >>> from sigmaepsilon.mesh.cells import H8
+        >>> frame = CartesianFrame(dim=3)
+        >>> coords, topo = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
+        >>> mesh = PolyData(
+        ...     PointData(x=coords, frame=frame),
+        ...     H8(topology=topo, frames=frame),
+        ... )
+        >>> x = np.array([[0.25, 0.25, 0.25], [1.5, 0.5, 0.5], [3.0, 0.0, 0.0]])
+        >>> cells, xm = mesh.celldata.to_master(x)
+        >>> cells.tolist()
+        [0, 1, -1]
+        >>> np.round(xm, 8).tolist()
+        [[-0.5, -0.5, -0.5], [0.0, 0.0, 0.0], [nan, nan, nan]]
+        """
+        x = np.array(x, dtype=float)
+        x = x.reshape(1, -1) if x.ndim == 1 else x
+        if frame is not None:
+            x = PointCloud(x, frame=frame).show(self._frame_of_points_())
+        coords = self.source_coords()
+        if x.ndim != 2 or x.shape[1] != coords.shape[1]:
+            raise ValueError(
+                f"The points need {coords.shape[1]} coordinates, like the points of "
+                f"the block, got an array of shape {x.shape}"
+            )
+
+        G = self.Geometry
+        nDM = G.number_of_spatial_dimensions
+        lcoords = G.master_coordinates()
+        if nDM == 1:
+            shp = lambda xi: G.shape_function_values(xi[:, 0])
+            dshp = lambda xi: G.shape_function_derivatives(xi[:, 0])
+        else:
+            shp, dshp = G.shape_function_values, G.shape_function_derivatives
+
+        nP = len(x)
+        cells = np.full(nP, -1, dtype=int)
+        xm = np.full((nP, nDM), np.nan)
+        topo = self.topology().to_numpy()
+        if nP == 0 or len(topo) == 0:
+            return cells, xm
+        ecoords = coords[topo]
+
+        # the nodes of quadratic cells don't bound their curved edges
+        pad = tol if G.number_of_nodes <= 2**nDM else 0.25
+        i_points, i_cells = candidate_pairs(x, ecoords, pad)
+        if len(i_points) == 0:
+            return cells, xm
+        xi0 = np.tile(np.atleast_1d(G.master_center()), (len(i_points), 1))
+        xi, dist = newton_to_master(
+            x[i_points], ecoords[i_cells], xi0, shp, dshp, max_iter=max_iter
+        )
+        ec = ecoords[i_cells]
+        size = np.linalg.norm(ec.max(axis=1) - ec.min(axis=1), axis=1)
+        A, b = master_domain(lcoords)
+        ok = (dist <= tol * size) & inside_master(
+            np.nan_to_num(xi, nan=np.inf), A, b, tol
+        )
+
+        # pairs are sorted by point, then cell: the first hit has the smallest index
+        i_points, i_cells, xi = i_points[ok], i_cells[ok], xi[ok]
+        found, first = np.unique(i_points, return_index=True)
+        cells[found] = i_cells[first]
+        xm[found] = xi[first]
+        return cells, xm
+
+    def _frame_of_points_(self) -> ReferenceFrame:
+        # the cells of a mesh always have their point data
+        return self.pointdata.frame
+
     def centers(self, target: Optional[Union[CartesianFrame, None]] = None) -> ndarray:
         """
         Returns the centers of the cells of the block as a 1d float
@@ -1387,6 +1550,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         """
         coords = self.container.source().coords()
         topo = self.topology().to_numpy()
+        topo = topology_to_vtk(self.Geometry, topo)
         vtkid: int = self.Geometry.vtk_cell_id
         if detach:
             ugrid = mesh_to_vtk(*detach_mesh_bulk(coords, topo), vtkid)
@@ -1422,7 +1586,12 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
 
         if self.Geometry.number_of_spatial_dimensions == 3:
             coords = self.source_coords()
-            pvs = self.to_pv(detach=False).extract_surface()
+            grid = self.to_pv(detach=False)
+            if "algorithm" in signature(grid.extract_surface).parameters:
+                # newer versions of PyVista warn that the default changes
+                pvs = grid.extract_surface(algorithm="dataset_surface")
+            else:  # pragma: no cover
+                pvs = grid.extract_surface()
             s = pvs.triangulate().cast_to_unstructured_grid()
             topo = s.cells_dict[5]
             if detach:
@@ -1459,8 +1628,11 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
 class CellData1d(CellData[PolyDataT, PointDataT]):
     """
     Base class of 1d cell types. The volume of a cell is its length times the cross
-    sectional area `areas`.
+    sectional area `A`.
     """
+
+    class Schema:
+        A = FieldSpec(kind="scalar", location="cell", dtype="float64")
 
     _geometry_dimension_ = 1
 
@@ -1470,6 +1642,9 @@ class CellData2d(CellData[PolyDataT, PointDataT]):
     Base class of 2d cell types. The volume of a cell is its area times the thickness
     `t`.
     """
+
+    class Schema:
+        t = FieldSpec(kind="scalar", location="cell", dtype="float64")
 
     _geometry_dimension_ = 2
 

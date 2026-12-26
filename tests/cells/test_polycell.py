@@ -60,7 +60,7 @@ class TestPolyCell2d(SigmaEpsilonTestCase):
         poc = self.celldata.points_of_cells()
         self.assertIsInstance(poc, np.ndarray)
         self.assertEqual(poc.shape[0], len(self.celldata))
-        self.assertEqual(poc.shape[1], len(self.celldata.nodes[-1]))
+        self.assertEqual(poc.shape[1], len(self.celldata.connectivity[-1]))
 
         points = np.array(self.celldata.__class__.Geometry.master_coordinates())
         poc = self.celldata.points_of_cells(points=points)
@@ -143,7 +143,8 @@ class TestPolyCell(SigmaEpsilonTestCase):
         mesh.to_standard_form()
         mesh.lock(create_mappers=True)
 
-        cdL2._dbkey_id_
+        with self.assertWarns(DeprecationWarning):
+            self.assertEqual(cdL2._dbkey_id_, "_id")
 
         cdL2.flip().flip()
         cdH8.flip().flip()

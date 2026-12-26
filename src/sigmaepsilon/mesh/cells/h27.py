@@ -42,6 +42,17 @@ class H27(CellData3d):
         11--24---9
         |    |   |
         0----8---1
+
+    Master cell
+    -----------
+    The master cell is the cube :math:`[-1, 1]^3` of the coordinates :math:`(r, s,
+    t)`. Nodes 0 to 7 are the corners, as for :class:`H8`, nodes 8 to 11 the
+    midpoints of the edges of the bottom face, 12 to 15 those of the top face, 16 to
+    19 the midpoints of the vertical edges, 20 to 25 the centers of the faces
+    :math:`r = -1`, :math:`r = 1`, :math:`s = -1`, :math:`s = 1`, :math:`t = -1` and
+    :math:`t = 1`, and node 26 is the center.
+    The master coordinates of the nodes are given by ``Geometry.master_coordinates()``,
+    and :meth:`to_master` maps points to them.
     """
 
     label = "H27"

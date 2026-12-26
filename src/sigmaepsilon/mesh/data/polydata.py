@@ -15,7 +15,6 @@ from typing import (
 )
 from types import NoneType
 from collections import defaultdict
-import functools
 import warnings
 import importlib
 
@@ -44,7 +43,6 @@ from .._deprecation import (
     renamed_keyword,
     warn_deprecated,
 )
-from .akwrapper import AkWrapper
 from ._state import deepcopy_from_state
 from .pointdata import PointData
 from .registry import containers
@@ -80,6 +78,46 @@ from ..config import __hasvtk__, __haspyvista__, __hask3d__, __hasmatplotlib__
 VectorLike = Union[Vector, ndarray]
 
 __all__ = ["PolyData"]
+
+
+def _fill_value(cls: type, field: str, defaults: defaultdict) -> Any:
+    """
+    The value of a field for the blocks that don't have it, when the blocks of a mesh
+    are merged: the default given for it, True for flags such as the activity (a
+    block without activity is active), and NaN otherwise.
+    """
+    if field in defaults:
+        return defaults[field]
+    target = cls._export_target(field)
+    if target[0] == "core":
+        if np.dtype(cls.Schema.spec(target[1]).dtype).kind == "b":
+            return True
+    return np.nan
+
+
+def _nones(n: int) -> ak.Array:
+    """An Awkward array of `n` None values, of unknown type."""
+    index = ak.index.Index64(np.full(n, -1, dtype=np.int64))
+    return ak.Array(ak.contents.IndexedOptionArray(index, ak.contents.EmptyArray()))
+
+
+def _concatenate(arrays: list[ak.Array]) -> ak.Array:
+    """
+    Concatenates the exports of the blocks. A field that a block doesn't have is
+    None for its items, so the field has an option type.
+    """
+    if not arrays:
+        return ak.Array([])
+    if len(arrays) == 1:
+        return arrays[0]
+    names = list(dict.fromkeys(f for a in arrays for f in a.fields))
+    filled = []
+    for array in arrays:
+        for name in names:
+            if name not in array.fields:
+                array = ak.with_field(array, _nones(len(array)), name)
+        filled.append(array[names])
+    return ak.concatenate(filled)
 
 
 class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
@@ -655,10 +693,15 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         >>> mesh = download_stand(read=True)
         >>> _ = mesh.to_ak(point_fields=mesh.pointdata.fields)
         """
-        lp, lc = self.to_lists(
-            *args, point_fields=point_fields, cell_fields=cell_fields
-        )
-        return ak.from_iter(lp), ak.from_iter(lc)
+        points = [
+            b.pointdata.to_ak(fields=point_fields)
+            for b in self.pointblocks(inclusive=True, deep=True)
+        ]
+        cells = [
+            b.celldata.to_ak(fields=cell_fields)
+            for b in self.cellblocks(inclusive=True, deep=True)
+        ]
+        return _concatenate(points), _concatenate(cells)
 
     def to_lists(
         self,
@@ -687,51 +730,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         >>> mesh = download_stand(read=True)
         >>> _ = mesh.to_lists(point_fields=mesh.pointdata.fields)
         """
-        # handle points
-        blocks = self.pointblocks(inclusive=True, deep=True)
-        if point_fields is not None:
-
-            def foo(b):
-                pdb = b.pointdata
-                db = {}
-                for f in point_fields:
-                    if f in pdb.fields:
-                        db[f] = pdb[f]
-                    else:
-                        raise KeyError(f"Point field {f} not found.")
-                w = AkWrapper(fields=db)
-                return w.to_list()
-
-        else:
-
-            def foo(b):
-                return b.pointdata.to_list()
-
-        lp = list(map(foo, blocks))
-        lp = functools.reduce(lambda a, b: a + b, lp)
-        # handle cells
-        blocks = self.cellblocks(inclusive=True, deep=True)
-        if cell_fields is not None:
-
-            def foo(b):
-                cdb = b.celldata
-                db = {}
-                for f in cell_fields:
-                    if f in cdb.fields:
-                        db[f] = cdb[f]
-                    else:
-                        raise KeyError(f"Cell field {f} not found.")
-                w = AkWrapper(fields=db)
-                return w.to_list()
-
-        else:
-
-            def foo(b):
-                return b.celldata.to_list()
-
-        lc = list(map(foo, blocks))
-        lc = functools.reduce(lambda a, b: a + b, lc)
-        return lp, lc
+        ak_pd, ak_cd = self.to_ak(point_fields=point_fields, cell_fields=cell_fields)
+        return ak_pd.to_list(), ak_cd.to_list()
 
     @property
     def config(self) -> DeepDict:
@@ -798,8 +798,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             A valid key to the PointData of the mesh. If not specified
             the key is the key used for storing coorindates.
         """
-        key = PointData._dbkey_x_ if key is None else key
-        return self.pointdata is not None and key in self.pointdata.fields
+        if self.pointdata is None:
+            return False
+        if key is None:
+            return self.pointdata.has_x
+        return key in self.pointdata.fields
 
     def source(
         self, key: str | NoneType = None
@@ -1053,19 +1056,17 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             pb.pointdata.x = PointCloud(pb.pointdata.x, frame=pb.frame).show(frame)
             for f in fields:
                 if f in pb.pointdata.fields:
-                    data[f].append(pb.pointdata[f].to_numpy())
+                    data[f].append(np.asarray(pb.pointdata._export_read(f)))
                 else:
-                    data[f].append(np.full(len(pb.pointdata), dpf[f]))
+                    fill = _fill_value(pointtype, f, dpf)
+                    data[f].append(np.full(len(pb.pointdata), fill))
 
-        X = np.concatenate(data.pop(PointData._dbkey_x_), axis=0)
+        X = np.concatenate(data.pop("x"), axis=0)
 
-        point_fields = {}
+        pointdata = pointtype(x=X, frame=frame, container=self)
         for f in data.keys():
-            point_fields[f] = np.concatenate(data[f], axis=0)
-
-        self.pointdata = pointtype(
-            x=X, frame=frame, fields=point_fields, container=self
-        )
+            pointdata._export_write(f, np.concatenate(data[f], axis=0))
+        self.pointdata = pointdata
 
         # merge cells and cell related data
         # + rewire the topology based on the ids set in the previous block
@@ -1083,7 +1084,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             cb.celldata.id = atleast1d(cim.generate_np(len(cb.celldata)))
             for f in fields:
                 if f not in cb.celldata.fields:
-                    cb.celldata[f] = np.full(len(cb.celldata), dcf[f])
+                    fill = _fill_value(type(cb.celldata), f, dcf)
+                    cb.celldata._export_write(f, np.full(len(cb.celldata), fill))
             cb.celldata.pointdata = None
 
         # the ids were generated by these
@@ -1357,7 +1359,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         topo = self.topology()
         inds = np.unique(topo)
         pointtype = self.pointdata_class
-        self.pointdata = pointtype(db=self.pointdata[inds])
+        self.pointdata = pointtype(db=self.pointdata._take(inds))
         imap = inds_to_invmap_as_dict(self.pointdata.id)
         [cb.rewire(imap=imap) for cb in self.cellblocks(inclusive=True)]
         self._point_index_manager = IndexManager()
@@ -1586,7 +1588,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         .. versionadded:: 2.3.0
         """
         adj: spmatrix = self.nodal_adjacency_matrix()
-        adj_csr = csr_scipy(adj - scipy_diags(adj.diagonal()))
+        adj_csr = csr_scipy(adj - scipy_diags(adj.diagonal(), dtype=float))
         adj_csr.sum_duplicates()
         adj_csr.eliminate_zeros()
         return adj_csr
@@ -1862,7 +1864,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
                 point_data = data
             elif isinstance(data, str):
                 if data in source.pointdata.fields:
-                    point_data = source.pointdata[data].to_numpy()
+                    point_data = np.asarray(source.pointdata._export_read(data))
             else:
                 if data is not None:
                     if not isinstance(data, str):
@@ -1875,7 +1877,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
                 c, t = detach_mesh_bulk(coords, topo)
                 if data is not None:
                     if data in block.celldata.fields:
-                        d = block.celldata[data].to_numpy()
+                        d = np.asarray(block.celldata._export_read(data))
                         if len(d.shape) == 2:
                             c, t, d = explode_mesh_data_bulk(c, t, d)
                         else:
@@ -2129,13 +2131,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
         if has_cd and not is_root:
             self._recycle_ids(root.cim, self.celldata.id)
-            dbkey = self.celldata._dbkey_id_
-            del self.celldata._wrapped[dbkey]
+            self.celldata._store.remove("id", True)
 
         if has_pd and not is_root:
             self._recycle_ids(root.pim, self.pointdata.id)
-            dbkey = self.pointdata._dbkey_id_
-            del self.pointdata._wrapped[dbkey]
+            self.pointdata._store.remove("id", True)
 
         super().__after_leave_parent__()
 
