@@ -122,7 +122,10 @@ class T3(CellData2d):
         """
         coords = self.container.source().coords()
         topo = self.topology().to_numpy()
-        ec = points_of_cells(coords, topo, local_axes=self.frames)
+        frames = self._frame_storage_()
+        ec = points_of_cells(
+            coords, topo, local_axes=frames.axes, frame_index=frames.index
+        )
         return area_tri_bulk(ec)
 
     @classmethod

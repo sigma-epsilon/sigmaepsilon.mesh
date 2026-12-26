@@ -21,6 +21,11 @@ from ..utils import collect_nodal_data
 __all__ = ["PointData"]
 
 
+def _copy_frame(frame: FrameLike | NoneType) -> FrameLike | NoneType:
+    # frames of sigmaepsilon.math have no parent, their axes are in the ambient frame
+    return frame_from_state(frame_to_state(frame))
+
+
 def gen_frame(coords: ndarray) -> CartesianFrame:
     return CartesianFrame(dim=coords.shape[1])
 
@@ -49,8 +54,9 @@ class PointData(AkWrapper, metaclass=DataMeta):
     coords: numpy.ndarray, Optional
         Deprecated, use `x`.
     frame: CartesianFrame, Optional
-        The coordinate frame the points are understood in. Default is `None`, which
-        means the standard global frame (the ambient frame).
+        The coordinate frame the points are understood in. The points keep a copy of
+        it, fixed after construction. Default is `None`, which means the standard
+        global frame (the ambient frame).
     fields: dict, Optional
         User fields to add, by name. Default is `None`.
     **kwargs: dict, Optional
@@ -135,10 +141,11 @@ class PointData(AkWrapper, metaclass=DataMeta):
             for k, v in fields.items():
                 self._write_any(k, v)
 
-        # coordinate frame
-        if not isinstance(frame, FrameLike):
-            if x is not None:
-                frame = gen_frame(x)
+        # coordinate frame, a copy so that changing the given one doesn't move the points
+        if isinstance(frame, FrameLike):
+            frame = _copy_frame(frame)
+        elif x is not None:
+            frame = gen_frame(x)
 
         self._frame = frame
         self._container = container
@@ -157,7 +164,7 @@ class PointData(AkWrapper, metaclass=DataMeta):
 
     def __copy__(self) -> "PointData":
         result = super().__copy__()
-        result._frame = frame_from_state(frame_to_state(self.frame))
+        result._frame = _copy_frame(self._frame)
         result._container = None
         return result
 
@@ -218,12 +225,13 @@ class PointData(AkWrapper, metaclass=DataMeta):
     @property
     def frame(self) -> FrameLike:
         """
-        Returns the frame of the underlying pointcloud.
+        Returns the frame of the points, as a new frame object: orienting it doesn't
+        change the points. The frame is fixed after construction.
         """
         result = None
 
         if isinstance(self._frame, FrameLike):
-            result = self._frame
+            result = _copy_frame(self._frame)
 
         if result is None:
             dim = self.x.shape[-1]

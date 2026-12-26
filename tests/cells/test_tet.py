@@ -78,6 +78,11 @@ class TestTet(unittest.TestCase):
         normals = surface.normals()
 
         self.assertEqual(len(normals), len(surface.topology()))
+        # the extruded points have a rotated frame: the surface keeps their positions
+        # and has no degenerate triangles
+        self.assertTrue(np.allclose(surface.coords(), mesh3d.coords()))
+        self.assertTrue(np.all(np.isfinite(normals)))
+        self.assertTrue(np.allclose(np.linalg.norm(normals, axis=1), 1.0))
         self.assertTrue(surface.is_2d_mesh())
 
 

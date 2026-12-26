@@ -127,7 +127,8 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
         self.assertIsInstance(mesh.cell_fields, Iterable)
 
         self.assertIsInstance(mesh["grids", "Q4"].celldata.frames, np.ndarray)
-        mesh["grids", "Q4"].celldata.frames = mesh["grids", "Q4"].celldata.frames
+        with self.assertWarns(DeprecationWarning):
+            mesh["grids", "Q4"].celldata.frames = mesh["grids", "Q4"].celldata.frames
 
         mesh._in_all_pointdata_("_")
         mesh._in_all_celldata_("_")

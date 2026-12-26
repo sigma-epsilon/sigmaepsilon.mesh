@@ -138,7 +138,8 @@ def test_copy_is_independent(mesh: PolyData, round_trip):
     result["parts"]["material"]["name"] = "timber"
     result["parts", "beams"].config[KEY]["color"] = "blue"
     del result["plate"]
-    result.rotate("Space", [0, 0, 1.0], "XYZ")
+    with pytest.warns(DeprecationWarning, match="removed in 4.0"):
+        result.rotate("Space", [0, 0, 1.0], "XYZ")
 
     assert not np.allclose(result.pointdata.x, x)
     assert np.array_equal(mesh.pointdata.x, x)

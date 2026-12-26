@@ -301,6 +301,59 @@ with its component axes, and a point field with components keeps them in
 ``cd.pull``. Fields with location ``"master"`` can't be pulled yet.
 
 
+Frames
+======
+
+*Changed in 3.8.* The frames of the cells and of the points are fixed after
+construction. The cells store their frames in the form they are given in: one frame
+for all of them, one for every cell, or a few frames that ``frame_index`` picks from.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``cd.frames = axes`` after construction
+     - ``L2(topology=..., frames=axes)``; a cell type that computes its frames
+       overrides ``_default_frames_()``
+   * - ``L2(topology=..., frames=axes3[orientation])``
+     - ``L2(topology=..., frames=axes3, frame_index=orientation)``, which stores the
+       3 frames once
+   * - ``mesh.rotate(...)``, ``mesh.spin(...)``, ``cd._rotate_(...)``
+     - rotate the coordinates before building the mesh, see below
+
+Setting ``cd.frames`` and the rotations work until 4.0, with a
+``DeprecationWarning``. The rotations turn the points and the frames of the cells, but
+no data given in them, such as loads in the frames of the cells. Rotate the
+coordinates instead:
+
+.. code-block:: python
+
+    import numpy as np
+    from sigmaepsilon.mesh import PolyData, PointData, grid
+    from sigmaepsilon.mesh.cells import H8
+    from sigmaepsilon.mesh.space import PointCloud
+
+    coords, topo = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
+
+    # mesh.rotate("Space", [0, 0, np.pi / 2], "XYZ") in 3.7
+    x = PointCloud(coords).rotate("Space", [0, 0, np.pi / 2], "XYZ").show()
+    mesh = PolyData(PointData(x=x), H8(topology=topo))
+
+    # mesh.spin(...) turned the points about their center
+    points = PointCloud(coords)
+    center = points.center()
+    x = points.centralize().rotate("Space", [0, 0, np.pi / 2], "XYZ").move(center).show()
+
+Two changes can't warn:
+
+- ``cd.frames`` returns a read-only array, and writing into it raises ``ValueError``.
+  Copy it first, ``cd.frames.copy()``.
+- ``PointData`` keeps a copy of its frame, and ``pd.frame`` returns a new frame
+  object. Orienting the frame given to the constructor, or the one returned, no
+  longer moves the points.
+
+
 Labels
 ======
 

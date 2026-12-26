@@ -28,6 +28,14 @@ The core fields of the data classes, declared in a nested ``Schema`` and merged 
 .. automodule:: sigmaepsilon.mesh.data.schema
     :members: Schema, FieldOwner, merge_schemas, find_package
 
+Frames
+------
+
+The frames of the cells of a block, stored once for all cells, once per cell, or as a few frames with an index per cell.
+
+.. automodule:: sigmaepsilon.mesh.data.frames
+    :members: FrameStorage
+
 Storage
 -------
 
