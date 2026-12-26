@@ -6,7 +6,7 @@ the decorator walks the blocks with cells below it, in tree order, and combines 
 results of the blocks.
 """
 
-from functools import wraps
+import inspect
 from types import NoneType
 from typing import Any, Callable, Hashable, Iterable
 
@@ -99,6 +99,24 @@ def _copy(result: Any) -> Any:
     return result.copy() if isinstance(result, ndarray) else result
 
 
+def _copy_metadata(method: Callable, fn: Callable) -> None:
+    # Like `functools.wraps`, but the signature gets the keywords `blocktype` and
+    # `deep` of the walk, and there is no `__wrapped__`: linters and the docs then
+    # see the signature of the method, not the one of the function of a block.
+    for name in ("__module__", "__name__", "__qualname__", "__doc__"):
+        setattr(method, name, getattr(fn, name))
+    method.__dict__.update(fn.__dict__)
+    signature = inspect.signature(fn)
+    params = list(signature.parameters.values())
+    var_keyword = [p for p in params if p.kind is p.VAR_KEYWORD]
+    params = [p for p in params if p.kind is not p.VAR_KEYWORD]
+    walk = [
+        inspect.Parameter("blocktype", inspect.Parameter.KEYWORD_ONLY, default=None),
+        inspect.Parameter("deep", inspect.Parameter.KEYWORD_ONLY, default=True),
+    ]
+    method.__signature__ = signature.replace(parameters=params + walk + var_keyword)
+
+
 def cascade(reduce: str = "concat") -> Callable[[Callable], Callable]:
     """
     Makes a method of a cell block cascade over the subtree of a mesh.
@@ -152,7 +170,6 @@ def cascade(reduce: str = "concat") -> Callable[[Callable], Callable]:
     def decorator(fn: Callable) -> Callable:
         name = fn.__qualname__
 
-        @wraps(fn)
         def method(self, *args, blocktype: Any = None, deep: bool = True, **kwargs):
             def compute() -> Any:
                 blocks = self.cellblocks(inclusive=True, blocktype=blocktype, deep=deep)
@@ -163,6 +180,7 @@ def cascade(reduce: str = "concat") -> Callable[[Callable], Callable]:
                 return compute()
             return _copy(self._cached(key, compute))
 
+        _copy_metadata(method, fn)
         method.__cascade__ = reduce
         return method
 

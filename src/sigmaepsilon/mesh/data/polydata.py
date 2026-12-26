@@ -1362,6 +1362,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         """
         first = next(iter(self.pointblocks(inclusive=True)), None)
         shift = 0 if first is None else self._offsets_("points").get(id(first), 0)
+        # pylint: disable=unexpected-keyword-arg  # the keywords of @cascade
         return self._shifted_topology_(shift, **filters)
 
     def topology(
@@ -1397,6 +1398,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             `to_numpy()` converts a regular one.
         """
         filters = dict(blocktype=blocktype, deep=deep)
+        # pylint: disable=unexpected-keyword-arg  # the keywords of @cascade
         topo = self._shifted_topology_(0, **filters)
         if return_inds:
             return topo, self._cell_ids_(**filters)
@@ -1459,6 +1461,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         >>> mesh.celltypes().tolist()
         ['L2', 'T3']
         """
+        # pylint: disable=unexpected-keyword-arg  # the keywords of @cascade
         result = self._celltypes_(blocktype=blocktype, deep=deep)
         return result.astype(str, copy=False)
 
@@ -1517,6 +1520,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         if missing not in ("raise", "fill"):
             raise ValueError(f"'missing' must be 'raise' or 'fill', got {missing!r}")
         if name == "id":
+            # pylint: disable=unexpected-keyword-arg  # the keywords of @cascade
             return self._cell_ids_(blocktype=blocktype, deep=deep)
         blocks = list(self.cellblocks(inclusive=True, blocktype=blocktype, deep=deep))
         values, spec, reference = [], None, None
@@ -1919,6 +1923,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         numpy.ndarray
             A 2 dimensional float array.
         """
+        # pylint: disable=unexpected-keyword-arg  # the keywords of @cascade
         centers = self._centers_(blocktype=blocktype, deep=deep)
         if target:
             pc = PointCloud(centers, frame=self.root.frame)
