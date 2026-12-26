@@ -12,6 +12,7 @@ from sigmaepsilon.math.linalg.sparse import csr_matrix
 from .._deprecation import renamed_keyword, warn_deprecated
 from .akwrapper import AkWrapper
 from .fields import FieldSpec
+from .holder import id_property
 from .meta import DataMeta
 from ._state import frame_from_state, frame_to_state
 from ..space import CartesianFrame, PointCloud
@@ -70,10 +71,9 @@ class PointData(AkWrapper, metaclass=DataMeta):
     >>> coords = triangulate(size=(800, 600), shape=(10, 10))[0]
     >>> pd = PointData(x=coords, frame=frame)
     >>> pd.activity = np.ones((len(pd)), dtype=bool)
-    >>> pd.id = np.arange(len(pd))
     >>> pd["temperature"] = np.full(len(pd), 20.0)
     >>> list(pd.core), list(pd.data)
-    (['x', 'activity', 'id'], ['temperature'])
+    (['x', 'activity'], ['temperature'])
     """
 
     class Schema:
@@ -128,9 +128,12 @@ class PointData(AkWrapper, metaclass=DataMeta):
 
             self.x = X
 
+            ids = kwargs.pop("id", None)
             core = type(self).Schema.fields()
             for name in [k for k in kwargs if k in core]:
                 self.core.set(name, kwargs.pop(name))
+            if ids is not None:
+                self.id = ids  # deprecated, warns
 
             nP = len(X)
             fields = {} if fields is None else dict(fields)
@@ -183,13 +186,15 @@ class PointData(AkWrapper, metaclass=DataMeta):
         warn_deprecated(f"{cls.__name__}._dbkey_activity_", f"{cls.__name__}.activity")
         return cls._attr_map_["activity"]
 
+    id = id_property("points")
+
     @property
     def has_id(self) -> bool:
         """
-        Returns `True` if the points are equipped with IDs, `False` if
-        they are not.
+        Returns `True` if the points have global ids: they are in a mesh, or were
+        given.
         """
-        return self._store.has_value("id", True)
+        return self._store.has_value("id", True) or self._computed_id_() is not None
 
     @property
     def has_x(self) -> bool:

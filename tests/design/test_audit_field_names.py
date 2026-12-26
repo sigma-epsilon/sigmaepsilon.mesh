@@ -47,10 +47,11 @@ def test_user_field_can_have_the_name_of_a_core_field(mixed_mesh: PolyData):
 
 def test_fields_argument_maps_public_names_onto_core_fields():
     topology = np.array([[0, 1, 2], [1, 2, 3]])
-    cd = T3(
-        topology=topology,
-        fields={"t": np.array([5.0, 6.0]), "id": np.array([7, 8])},
-    )
+    with pytest.warns(DeprecationWarning, match="it is removed in 4.0"):
+        cd = T3(
+            topology=topology,
+            fields={"t": np.array([5.0, 6.0]), "id": np.array([7, 8])},
+        )
 
     assert "t" not in cd.data and "id" not in cd.data
     assert np.all(cd.t == [5.0, 6.0])

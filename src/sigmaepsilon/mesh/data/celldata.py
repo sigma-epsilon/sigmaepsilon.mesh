@@ -45,6 +45,7 @@ from ..typing import (
 )
 from .akwrapper import AkWrapper, AwkwardLike
 from .fields import FieldHost, FieldSpec
+from .holder import id_property
 from .frames import FrameStorage
 from .meta import DataMeta
 from ..space import PointCloud, CartesianFrame
@@ -114,90 +115,96 @@ __all__ = ["CellData", "CellData1d", "CellData2d", "CellData3d"]
 
 class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
     """
-    Base class of all cell types. An instance is a block of cells of the same type:
-    it holds the data of the cells (the connectivity, the frames and any other field
-    with a value for every cell), and provides the operations on them.
+        Base class of all cell types. An instance is a block of cells of the same type:
+        it holds the data of the cells (the connectivity, the frames and any other field
+        with a value for every cell), and provides the operations on them.
 
-    The core fields are the `connectivity` (the indices of the nodes of the cells),
-    the `activity`, the global indices `id` and the nodal distribution factors `ndf`
-    of the cells; 1d cells add the cross-sectional area `A` and 2d cells the thickness
-    `t`. Any other field is a user field, stored in `data`; ``cd["name"]`` is a
-    shortcut for ``cd.data["name"]``. See :mod:`~sigmaepsilon.mesh.data.fields`.
+        The core fields are the `connectivity` (the indices of the nodes of the cells),
+        the `activity`, the global indices `id` and the nodal distribution factors `ndf`
+        of the cells; 1d cells add the cross-sectional area `A` and 2d cells the thickness
+        `t`. Any other field is a user field, stored in `data`; ``cd["name"]`` is a
+        shortcut for ``cd.data["name"]``. See :mod:`~sigmaepsilon.mesh.data.fields`.
 
-    The class itself has no cell type, and it is not intended to be used directly.
-    Cell types derive from :class:`CellData1d`, :class:`CellData2d` or
-    :class:`CellData3d`, and define the reference element with a nested `Geometry`
-    class. See :mod:`sigmaepsilon.mesh.cells` for the cell types of the library.
+        The class itself has no cell type, and it is not intended to be used directly.
+        Cell types derive from :class:`CellData1d`, :class:`CellData2d` or
+        :class:`CellData3d`, and define the reference element with a nested `Geometry`
+        class. See :mod:`sigmaepsilon.mesh.cells` for the cell types of the library.
 
-    Parameters
-    ----------
-    topology: numpy.ndarray, Optional
-        2d integer array of the indices of the nodes of the cells, stored as the
-        field `connectivity`. It can also be the first positional argument, or be
-        given as `connectivity`. Default is None.
-    frames: numpy.ndarray or ReferenceFrame, Optional
-        The frames of the cells, as the axes of one frame for all cells (shape
-        ``(d, d)``), of one frame for every cell (shape ``(nE, d, d)``), or of
-        ``k`` frames that `frame_index` picks from (shape ``(k, d, d)``). The
-        rows of a frame are its axes in the ambient frame. The frames are fixed
-        after construction. Without them, the cell type computes them when they
-        are first needed: lines and surfaces get frames of their own, solids the
-        frame of their points. Default is None.
-    frame_index: numpy.ndarray, Optional
-        For every cell, the index of its frame in `frames`, e.g. for 10⁵ beams with
-        3 orientations. Each of the frames is stored once. Default is None.
-    activity: numpy.ndarray or bool, Optional
-        The activity of the cells, a bool for each of them or one for all.
-    t: numpy.ndarray or float, Optional
-        The thicknesses of the cells, one for each or one for all. Only for 2d cells.
-        Default is None.
-    A: numpy.ndarray or float, Optional
-        The cross-sectional areas of the cells, one for each or one for all. Only for
-        1d cells. Default is None.
-    areas: numpy.ndarray or float, Optional
-        Deprecated, use `A`.
-    i: numpy.ndarray, Optional
-        The (global) indices of the cells. Default is None.
-    fields: dict, Optional
-        Every value of this dictionary is added to the dataset, as the core field of
-        the same name or as a user field. Default is `None`.
-    pointdata: PointData, Optional
-        The data of the points the topology refers to. It is set by the mesh the
-        cells are added to. Default is None.
-    container: PolyData, Optional
-        The block of the mesh that holds the cells. It is set by the mesh the cells
-        are added to. Default is None.
-    wrap, db: awkward.Array or CellData, Optional
-        Existing data to use instead of the arguments above. Default is None.
-    topo: numpy.ndarray, Optional
-        Deprecated, use `topology`.
-    **kwargs: dict, Optional
-        The core fields of the class by name, such as `t` of 2d cells. Every other
-        NumPy array with a value for every cell is added as a user field.
+        Parameters
+        ----------
+        topology: numpy.ndarray, Optional
+            2d integer array of the indices of the nodes of the cells, stored as the
+            field `connectivity`. It can also be the first positional argument, or be
+            given as `connectivity`. Default is None.
+        frames: numpy.ndarray or ReferenceFrame, Optional
+            The frames of the cells, as the axes of one frame for all cells (shape
+            ``(d, d)``), of one frame for every cell (shape ``(nE, d, d)``), or of
+            ``k`` frames that `frame_index` picks from (shape ``(k, d, d)``). The
+            rows of a frame are its axes in the ambient frame. The frames are fixed
+            after construction. Without them, the cell type computes them when they
+            are first needed: lines and surfaces get frames of their own, solids the
+            frame of their points. Default is None.
+        frame_index: numpy.ndarray, Optional
+            For every cell, the index of its frame in `frames`, e.g. for 10⁵ beams with
+            3 orientations. Each of the frames is stored once. Default is None.
+        activity: numpy.ndarray or bool, Optional
+            The activity of the cells, a bool for each of them or one for all.
+        t: numpy.ndarray or float, Optional
+            The thicknesses of the cells, one for each or one for all. Only for 2d cells.
+            Default is None.
+        A: numpy.ndarray or float, Optional
+            The cross-sectional areas of the cells, one for each or one for all. Only for
+            1d cells. Default is None.
+        areas: numpy.ndarray or float, Optional
+            Deprecated, use `A`.
+        i: numpy.ndarray, Optional
+            The (global) indices of the cells. Default is None.
+        fields: dict, Optional
+            Every value of this dictionary is added to the dataset, as the core field of
+            the same name or as a user field. Default is `None`.
+        pointdata: PointData, Optional
+            The data of the points the topology refers to. It is set by the mesh the
+            cells are added to. Default is None.
+        container: PolyData, Optional
+            The block of the mesh that holds the cells. It is set by the mesh the cells
+            are added to. Default is None.
+        wrap, db: awkward.Array or CellData, Optional
+            Existing data to use instead of the arguments above. Default is None.
+        topo: numpy.ndarray, Optional
+            Deprecated, use `topology`.
+        **kwargs: dict, Optional
+            The core fields of the class by name, such as `t` of 2d cells. Every other
+            NumPy array with a value for every cell is added as a user field.
 
-    Examples
-    --------
-    >>> import numpy as np
-    >>> from sigmaepsilon.mesh import PointData, PolyData
-    >>> from sigmaepsilon.mesh.cells import Q4
-    >>> x = np.array([[0.0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]])
-    >>> cells = Q4(topology=np.array([[0, 1, 2, 3]]), t=0.5)
-    >>> mesh = PolyData(PointData(x=x), cells)
-    >>> float(round(cells.volume(), 6))
-    1.0
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PointData, PolyData
+        >>> from sigmaepsilon.mesh.cells import Q4
+        >>> x = np.array([[0.0, 0, 0], [2, 0, 0], [2, 1, 0], [0, 1, 0]])
+        >>> cells = Q4(topology=np.array([[0, 1, 2, 3]]), t=0.5)
+        >>> mesh = PolyData(PointData(x=x), cells)
+        >>> float(round(cells.volume(), 6))
+        1.0
 
-    Any other field with a value for every cell can be attached to the cells:
+        Any other field with a value for every cell can be attached to the cells:
 
-    >>> cells["load"] = np.array([3.0])
-    >>> "load" in cells
-    True
-    >>> list(cells.core), list(cells.data)
-    (['connectivity', 't', 'id'], ['load'])
+        >>> cells["load"] = np.array([3.0])
+        >>> "load" in cells
+        True
+        >>> list(cells.core), list(cells.data)
+        (['connectivity', 't'], ['load'])
 
-    See Also
-    --------
-    :class:`~sigmaepsilon.mesh.data.pointdata.PointData`
-    :class:`~sigmaepsilon.mesh.data.polydata.PolyData`
+    The ids of the cells are not stored, they follow from the place of the block in its
+    mesh:
+
+        >>> cells.id.tolist()
+        [0]
+
+        See Also
+        --------
+        :class:`~sigmaepsilon.mesh.data.pointdata.PointData`
+        :class:`~sigmaepsilon.mesh.data.polydata.PolyData`
     """
 
     label: ClassVar[Optional[str]] = None
@@ -285,11 +292,14 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
                 self.activity = activity
 
             if isinstance(i, ndarray):
-                self.id = i
+                self.id = i  # deprecated, warns
 
+            ids = kwargs.pop("id", None)
             core = type(self).Schema.fields()
             for name in [k for k in kwargs if k in core]:
                 self.core.set(name, kwargs.pop(name))
+            if ids is not None:
+                self.id = ids  # deprecated, warns
 
             fields = {} if fields is None else dict(fields)
             if self.has_connectivity:
@@ -442,10 +452,12 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         warn_deprecated("CellData.has_nodes", "CellData.has_connectivity")
         return self.has_connectivity
 
+    id = id_property("cells")
+
     @property
     def has_id(self) -> bool:
-        """`True` if the global indices of the cells are set."""
-        return self._store.has_value("id", True)
+        """`True` if the cells have global ids: they are in a mesh, or were given."""
+        return self._store.has_value("id", True) or self._computed_id_() is not None
 
     @property
     def has_frames(self) -> bool:

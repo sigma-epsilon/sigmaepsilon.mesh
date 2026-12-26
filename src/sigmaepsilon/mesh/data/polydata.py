@@ -247,8 +247,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._celldata = None
         self._init_config_()
 
-        self._point_index_manager = IndexManager()
-        self._cell_index_manager = IndexManager()
+        self._cache_ = {}  # results computed while the mesh is locked
 
         for data in (pointdata, celldata):
             if isinstance(data, PointData):
@@ -256,13 +255,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             elif isinstance(data, CellData):
                 self.celldata = data
 
-        if self.pointdata is not None:
-            N = len(self.pointdata)
-            self.pointdata.id = self.root.pim.generate_np(N)
-
         if self.celldata is not None:
-            N = len(self.celldata)
-            self.celldata.id = self.root.cim.generate_np(N)
             self.celldata.pointdata = self.pointdata
 
         super().__init__(*args, **kwargs)
@@ -277,21 +270,12 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         attributes = self.__dict__.copy()
         attributes["_cid2bid"] = None
         attributes["_bid2b"] = None
-
-        ids = None
-        if self.is_root():
-            cds = (b.celldata for b in self.cellblocks(inclusive=True))
-            pds = (b.pointdata for b in self.pointblocks(inclusive=True))
-            ids = {
-                "cells": [cd.id if cd.has_id else None for cd in cds],
-                "points": [pd.id if pd.has_id else None for pd in pds],
-            }
+        attributes["_cache_"] = {}
 
         return {
             "attributes": attributes,
             "name": self._name,
             "items": list(self.items()),
-            "ids": ids,
         }
 
     def __setstate__(self, state: dict) -> None:
@@ -300,6 +284,10 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._locked = None
         self._name = state["name"]
         self.__dict__.update(state["attributes"])
+        # index managers of 3.7, the ids are computed since 3.8
+        self.__dict__.pop("_point_index_manager", None)
+        self.__dict__.pop("_cell_index_manager", None)
+        self._cache_ = {}
 
         if self.pointdata is not None:
             self.pointdata.container = self
@@ -314,26 +302,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             if isinstance(value, DeepDict):
                 value._parent = self
                 value._key = key
-            if isinstance(value, PolyData):
-                value._point_index_manager = None
-                value._cell_index_manager = None
-
-        ids = state["ids"]
-
-        if ids is None:
-            # The block was part of a mesh. If it was copied together with its
-            # parent, the root overwrites these indices with the original ones,
-            # otherwise the block is the root of a new mesh.
-            self._point_index_manager = IndexManager()
-            self._cell_index_manager = IndexManager()
-            self._generate_ids()
-        else:
-            for b, inds in zip(self.cellblocks(inclusive=True), ids["cells"]):
-                if inds is not None:
-                    b.celldata.id = inds
-            for b, inds in zip(self.pointblocks(inclusive=True), ids["points"]):
-                if inds is not None:
-                    b.pointdata.id = inds
 
     def __reduce__(self) -> tuple:
         # The items are part of the state. The implementation of `DeepDict` returns
@@ -419,6 +387,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._pointdata = pd
         if isinstance(pd, PointData):
             self._pointdata.container = self
+        self._clear_cache_()
 
     @property
     def pd(self) -> PointDataT:
@@ -445,6 +414,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._celldata = cd
         if isinstance(cd, CellData):
             self._celldata.container = self
+        self._clear_cache_()
 
     @property
     def cd(self) -> CellDataT:
@@ -471,6 +441,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             searches, like finding a block containing cells based on their
             indices.
         """
+        self._cache_ = {}
         if create_mappers and self._cid2bid is None:
             bid2b, cid2bid = self._create_mappers_()
             self._cid2bid = cid2bid  # maps cell indices to block indices
@@ -490,6 +461,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._locked = False
         self._cid2bid = None  # maps cell indices to block indices
         self._bid2b = None  # maps block indices to block addresses
+        self._cache_ = {}
         super().unlock()
         return self
 
@@ -531,7 +503,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         cids = []  # cell indices
         bids = []  # block infices of cells
         for bid, b in enumerate(self.cellblocks(inclusive=True)):
-            b.id = bid
             bid2b[bid] = b
             cids.append(b.celldata.id)
             bids.append(np.full(len(b.celldata), bid))
@@ -782,12 +753,78 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self.config[key]["show_edges"] = True
 
     @property
-    def pim(self) -> IndexManager:
-        return self._point_index_manager
+    def pim(self) -> IndexManager | NoneType:
+        """
+        Deprecated. The ids of the points are computed from the blocks since 3.8; it
+        returns an index manager that hands out the ids after the last point of the
+        mesh, on the root only.
+        """
+        warn_deprecated("PolyData.pim", "PolyData.pointdata.id")
+        if not self.is_root():
+            return None
+        n = sum(len(b.pointdata) for b in self.pointblocks(inclusive=True))
+        return IndexManager(start=n)
 
     @property
-    def cim(self) -> IndexManager:
-        return self._cell_index_manager
+    def cim(self) -> IndexManager | NoneType:
+        """
+        Deprecated. The ids of the cells are computed from the blocks since 3.8; it
+        returns an index manager that hands out the ids after the last cell of the
+        mesh, on the root only.
+        """
+        warn_deprecated("PolyData.cim", "PolyData.id")
+        if not self.is_root():
+            return None
+        return IndexManager(start=self.number_of_cells())
+
+    def _clear_cache_(self) -> NoneType:
+        """Drops the results cached on the root, after the data of a block changed."""
+        if "_cache_" not in self.__dict__:
+            return  # still being created
+        root = self.root
+        if "_cache_" in root.__dict__:
+            root.__dict__["_cache_"] = {}
+
+    def _cached(self, key: Hashable, compute: Callable[[], Any]) -> Any:
+        """
+        Returns `compute()`, cached on the root while the mesh is locked.
+        """
+        root = self.root
+        if not root.locked:
+            return compute()
+        cache = root.__dict__.setdefault("_cache_", {})
+        if key not in cache:
+            cache[key] = compute()
+        return cache[key]
+
+    def _offsets_(self, items: str) -> dict[int, int]:
+        """
+        The offsets of the ids of the blocks of the mesh, by the `id()` of the
+        blocks: the number of points or cells of the blocks before them, in tree
+        order.
+        """
+
+        def compute() -> dict[int, int]:
+            root = self.root
+            if items == "cells":
+                blocks = ((b, b.celldata) for b in root.cellblocks(inclusive=True))
+            else:
+                blocks = ((b, b.pointdata) for b in root.pointblocks(inclusive=True))
+            offsets, n = {}, 0
+            for block, data in blocks:
+                offsets[id(block)] = n
+                n += len(data)
+            return offsets
+
+        return self._cached(("offsets", items), compute)
+
+    def _id_offset_(self, data: PointData | CellData) -> int | NoneType:
+        """The offset of the ids of the point or cell data of this block."""
+        if data is self.celldata:
+            return self._offsets_("cells").get(id(self))
+        if data is self.pointdata:
+            return self._offsets_("points").get(id(self))
+        return None
 
     @property
     def parent(self: PolyDataT) -> PolyDataT:
@@ -1054,17 +1091,17 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         if isinstance(default_point_fields, dict):
             dpf.update(default_point_fields)
 
-        pim = IndexManager()
         pointtype = self.pointdata_class
         pointblocks = list(self.pointblocks(inclusive=True, deep=True))
         m = map(lambda pb: pb.pointdata.fields, pointblocks)
-        fields = set(np.concatenate(list(m)))
+        fields = set(np.concatenate(list(m))) - {"id"}
         frame = self.frame
+
+        # the global ids of the points of every source, before they are merged
+        point_ids = {id(pb): pb.pointdata.id for pb in pointblocks}
 
         data = {f: [] for f in fields}
         for pb in pointblocks:
-            id = pim.generate_np(len(pb.pointdata))
-            pb.pointdata.id = id
             pb.pointdata.x = PointCloud(pb.pointdata.x, frame=pb.frame).show(frame)
             for f in fields:
                 if f in pb.pointdata.fields:
@@ -1086,26 +1123,20 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         if isinstance(default_cell_fields, dict):
             dcf.update(default_cell_fields)
 
-        cim = IndexManager()
         cellblocks = list(self.cellblocks(inclusive=True, deep=True))
         m = map(lambda pb: pb.celldata.fields, cellblocks)
-        fields = set(np.concatenate(list(m)))
-        for cb in cellblocks:
+        fields = set(np.concatenate(list(m))) - {"id"}
+        sources = [id(cb.source()) for cb in cellblocks]
+        for cb, source in zip(cellblocks, sources):
             if "frames" in fields and not cb.celldata.has_frames:
                 # the frames the cell type computes, before the topology is rewired
                 cb.celldata._frame_storage_()
-            id = cb.source().pointdata.id
-            cb.rewire(deep=False, imap=id)
-            cb.celldata.id = atleast1d(cim.generate_np(len(cb.celldata)))
+            cb.rewire(deep=False, imap=point_ids[source])
             for f in fields:
                 if f not in cb.celldata.fields:
                     fill = _fill_value(type(cb.celldata), f, dcf)
                     cb.celldata._export_write(f, np.full(len(cb.celldata), fill))
             cb.celldata.pointdata = None
-
-        # the ids were generated by these
-        self._point_index_manager = pim
-        self._cell_index_manager = cim
 
         # free resources
         for pb in self.pointblocks(inclusive=False, deep=True):
@@ -1376,10 +1407,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         inds = np.unique(topo)
         pointtype = self.pointdata_class
         self.pointdata = pointtype(db=self.pointdata._take(inds))
-        imap = inds_to_invmap_as_dict(self.pointdata.id)
+        imap = inds_to_invmap_as_dict(inds)
         [cb.rewire(imap=imap) for cb in self.cellblocks(inclusive=True)]
-        self._point_index_manager = IndexManager()
-        self.pointdata.id = atleast1d(self.pim.generate_np(len(self.pointdata)))
         return self
 
     def move(
@@ -2121,68 +2150,16 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         elif backend == "pyvista":
             return self.pvplot(notebook=notebook, config_key=config_key, **kwargs)
 
-    def _reindex(self) -> NoneType:
-        source = self.source()
-
-        for cb in self.cellblocks(inclusive=True):
-            if cb.celldata.pointdata is None:
-                cb.celldata.pointdata = source.pointdata
-
-        self._generate_ids()
-
-    def _generate_ids(self) -> NoneType:
-        """
-        Generates global indices for the points and the cells of the block and
-        everything below it, using the index managers of the root.
-        """
-        root = self.root
-
-        for cb in self.cellblocks(inclusive=True):
-            GIDs = root.cim.generate_np(len(cb.celldata))
-            cb.celldata.id = atleast1d(GIDs)
-
-        for pb in self.pointblocks(inclusive=True):
-            GIDs = root.pim.generate_np(len(pb.pointdata))
-            pb.pointdata.id = atleast1d(GIDs)
-
     def __after_join_parent__(
         self, parent: DeepDict, key: Hashable | NoneType = None
     ) -> NoneType:
         super().__after_join_parent__(parent, key)
-        self._point_index_manager = None
-        self._cell_index_manager = None
-        self._reindex()
-
-    def __after_leave_parent__(self) -> NoneType:
-        has_cd = self.celldata is not None
-        has_pd = self.pointdata is not None
-
-        if has_cd or has_pd:
-            root = self.root
-            is_root = self is root
-
-        if has_cd and not is_root:
-            self._recycle_ids(root.cim, self.celldata.id)
-            self.celldata._store.remove("id", True)
-
-        if has_pd and not is_root:
-            self._recycle_ids(root.pim, self.pointdata.id)
-            self.pointdata._store.remove("id", True)
-
-        super().__after_leave_parent__()
-
-        # the block is a root now, it needs its own index managers
-        self._point_index_manager = IndexManager()
-        self._cell_index_manager = IndexManager()
-
-    @staticmethod
-    def _recycle_ids(manager: IndexManager, ids: ndarray) -> NoneType:
-        """
-        Recycles the indices of a leaving block. The indices can be set by the
-        user, those that the manager didn't hand out are skipped.
-        """
-        ids = np.unique(ids)
-        manager.recycle(ids[manager.in_use(ids)])
+        # the cells without points of their own refer to the points of the source;
+        # the ids need nothing, they are computed from the place of the block
+        source = self.source()
+        for cb in self.cellblocks(inclusive=True):
+            if cb.celldata.pointdata is None:
+                cb.celldata.pointdata = source.pointdata
 
     def __repr__(self):
         return "PolyData(%s)" % (dict.__repr__(self))
