@@ -251,3 +251,70 @@ def test_a_view_of_the_cells_of_a_block_has_their_ids(mesh: PolyData):
     assert view.id is None  # a copy is outside of the mesh
     view._container = beams  # a package's view of the cells, e.g. fem's shells
     assert np.array_equal(view.id, beams.celldata.id)
+
+
+class TestEdges:
+    """The corners of the walk: empty meshes, unhashable arguments, old files."""
+
+    def test_an_empty_mesh_has_empty_coordinates_and_topology(self):
+        empty = PolyData(PointData(x=np.zeros((3, 3))))
+        assert empty.cells_coords().shape == (0, 0)
+        assert empty.topology().to_numpy().shape == (0, 0)
+
+    def test_cells_without_points_keep_their_topology(self):
+        topo = np.array([[0, 1, 2], [1, 2, 3]])
+        mesh = PolyData(T3(topology=topo, t=1.0))
+        assert np.array_equal(mesh.topology().to_numpy(), topo)
+
+    def test_unhashable_arguments_are_not_cached(self):
+        class ScaledMesh(PolyData):
+            label = "SubtreeTestScaledMesh"
+
+            @cascade(reduce="concat")
+            def scaled_ids(self, factors: list) -> np.ndarray:
+                return self.celldata.id * factors[0]
+
+        x = np.array([[0.0, 0, 0], [1, 0, 0], [2, 0, 0]])
+        mesh = ScaledMesh(PointData(x=x))
+        mesh["A"] = ScaledMesh(L2(topology=np.array([[0, 1], [1, 2]]), A=1.0))
+        mesh.lock()
+        assert mesh.scaled_ids([2]).tolist() == [0, 2]
+        assert mesh.scaled_ids([3]).tolist() == [0, 3]
+        assert not any(k[0].endswith("scaled_ids") for k in mesh._cache_)
+
+    def test_missing_thickness_of_cells_outside_of_a_mesh(self):
+        cells = T3(topology=np.array([[0, 1, 2]]))
+        with pytest.warns(FutureWarning, match="a block outside of a mesh"):
+            assert cells.thickness().tolist() == [1.0]
+
+    def test_a_view_of_another_length_has_no_ids(self, mesh: PolyData):
+        from copy import copy
+
+        beams = mesh["Structure"]["Beams"]
+        view = L2(topology=beams.celldata.connectivity[:2], A=0.01)
+        view._container = beams
+        assert view.id is None
+        assert copy(beams.celldata).id is None
+
+    def test_ids_stored_before_3_8_are_dropped_on_load(self):
+        cells = L2(topology=np.array([[0, 1]]), A=1.0)
+        cells._store.write("id", np.array([7]), core=True)  # as 3.7 stored it
+        state = dict(cells.__getstate__())
+        state.pop("_id_set_", None)
+        restored = L2.__new__(L2)
+        restored.__setstate__(state)
+        assert not restored._store.has_value("id", True)
+
+
+class TestIndexManagers:
+    def test_pim_and_cim_hand_out_ids_after_the_mesh(self, mesh: PolyData):
+        with pytest.warns(DeprecationWarning, match="PolyData.pim"):
+            assert mesh.pim.generate() == 12
+        with pytest.warns(DeprecationWarning, match="PolyData.cim"):
+            assert mesh.cim.generate() == 9
+
+    def test_pim_and_cim_are_none_below_the_root(self, mesh: PolyData):
+        with pytest.warns(DeprecationWarning):
+            assert mesh["Structure"].pim is None
+        with pytest.warns(DeprecationWarning):
+            assert mesh["Structure"].cim is None
