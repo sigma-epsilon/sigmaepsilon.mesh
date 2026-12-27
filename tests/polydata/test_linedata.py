@@ -1,6 +1,7 @@
 import unittest
 
 import numpy as np
+import pytest
 
 from sigmaepsilon.core.testing import SigmaEpsilonTestCase
 
@@ -23,7 +24,14 @@ class TestLineData(SigmaEpsilonTestCase):
         self.mesh: LineData = LineData(pd, cd)
 
     def test_linedata_plot_with_plotly(self):
-        self.mesh.plot(backend="plotly")
+        with pytest.warns(DeprecationWarning, match="support of Plotly"):
+            self.mesh.plot(backend="plotly")
+        with pytest.warns(DeprecationWarning, match="support of Plotly"):
+            self.mesh.__plot_plotly__()
+
+    def test_linedata_plot_warns_that_its_default_backend_changes(self):
+        with pytest.warns(FutureWarning, match="default backend is PyVista"):
+            self.mesh.plot()
 
     def test_linedata_plot_with_pyvista(self):
         self.mesh.plot(backend="pyvista", return_plotter=True)

@@ -54,7 +54,7 @@ class TestHex(unittest.TestCase):
 
         pd = PointData(x=coords)
         cd = H8(topology=topo, frames=frame)
-        mesh = PolyData(pd, cd, frame=frame)
+        mesh = PolyData(pd, cd)
 
         jac = cd.jacobian_matrix()
         pcoords = H8.Geometry.master_coordinates()
@@ -75,7 +75,7 @@ class TestHex(unittest.TestCase):
         frame = CartesianFrame(dim=3)
         pd = PointData(x=coords)
         cd = H8(topology=topo, frames=frame)
-        _ = PolyData(pd, cd, frame=frame)
+        _ = PolyData(pd, cd)
 
         cd.to_tetrahedra(flatten=False)
         cd.to_simplices()

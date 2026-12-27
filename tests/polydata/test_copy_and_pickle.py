@@ -65,7 +65,8 @@ def mesh() -> PolyData:
     mesh["plate"] = TriMesh(
         PointData(x=x, frame=CartesianFrame(dim=3)), T3(topology=triangles, t=0.5)
     )
-    mesh["parts"]["material"] = {"name": "steel"}
+    with pytest.warns(FutureWarning, match="items of a PolyData are blocks only"):
+        mesh["parts"]["material"] = {"name": "steel"}  # an item of 3.x, not of 4.0
     mesh.name = "structure"
     return mesh
 

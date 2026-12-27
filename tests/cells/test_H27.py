@@ -87,7 +87,7 @@ class TestH27(unittest.TestCase):
 
         pd = PointData(x=coords)
         cd = H27(topology=topo, frames=frame)
-        mesh = PolyData(pd, cd, frame=frame)
+        mesh = PolyData(pd, cd)
 
         jac = cd.jacobian_matrix()
         pcoords = H27.Geometry.master_coordinates()

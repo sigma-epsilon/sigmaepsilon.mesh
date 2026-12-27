@@ -92,7 +92,7 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
         cd["random_data"] = np.random.rand(topo.shape[0])
         grid3d = PolyData(pd, cd)
 
-        mesh = PolyData(frame=A)
+        mesh = PolyData()
         mesh["tri", "T3"] = tri.move(np.array([0.0, 0.0, -50]))
         mesh["grids", "Q4"] = grid2d.move(np.array([0.0, 0.0, 50]))
         mesh["grids", "H8"] = grid3d

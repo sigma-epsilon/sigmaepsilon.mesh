@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PolyData.pim` and `PolyData.cim`, use `pointdata.id` and `id`; `PolyData.cell_ids()`, use `PolyData.id`.
 - A 2d cell without a thickness `t` or a 1d cell without a cross-sectional area `A` counts as 1.0 in a volume with a `FutureWarning`; from 4.0 on it raises `ValueError`. The default weights of `pull` and `nodal_distribution_factors` use the length or the area of these cells, without a warning.
 - Reading a missing key of an unlocked mesh creates a block with a `FutureWarning`; from 4.0 on it raises `KeyError`. Create nested blocks with a tuple key, `mesh["A", "Part1"] = PolyData(...)`.
+- An item of a `PolyData` that is not a block, also as a keyword of the constructor, is stored with a `FutureWarning`; from 4.0 on it raises `TypeError`. `PolyData(..., frame=frame)` stored the frame as an item named `'frame'` and never set a frame: give it to the points, `PointData(x=coords, frame=frame)`.
+- The support of K3D and Plotly: `PolyData.k3dplot`, `PolyData.to_k3d`, `PolyData.plot(backend="k3d")`, `sigmaepsilon.mesh.io.to_k3d`, `sigmaepsilon.mesh.plotting.k3dplot`, the Plotly functions of `sigmaepsilon.mesh.plotting` and `LineData.plot(backend="plotly")`. Plot with PyVista or Matplotlib. `LineData.plot()` without a backend warns with a `FutureWarning`, its default becomes PyVista in 4.0.
 
 ### Fixed
 

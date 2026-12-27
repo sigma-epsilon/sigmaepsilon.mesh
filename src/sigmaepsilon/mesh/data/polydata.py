@@ -39,6 +39,8 @@ from ..typing import (
 )
 
 from .._deprecation import (
+    called_by_package,
+    warn_removed_plotting,
     DeprecatedClassAttribute,
     caller_stacklevel,
     renamed_keyword,
@@ -262,6 +264,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         if self.celldata is not None:
             self.celldata.pointdata = self.pointdata
 
+        for key, value in dict(*args, **kwargs).items():
+            _warn_if_not_a_block(key, value)
         super().__init__(*args, **kwargs)
 
         if self.celldata is not None:
@@ -383,6 +387,12 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
                     stacklevel=caller_stacklevel(),
                 )
         return super().__getitem__(key)
+
+    def __setitem__(self, key, value) -> NoneType:
+        if not isinstance(key, (list, tuple)) and not called_by_package():
+            # copies made by the package set the items again, they don't warn
+            _warn_if_not_a_block(key.wrapped if isinstance(key, Key) else key, value)
+        super().__setitem__(key, value)
 
     @property
     def pointdata(self) -> PointDataT:
@@ -1577,7 +1587,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             If True, merges node numbering. Default is False.
         """
         s: PolyData = self.source()
-        polydata = PolyData(s.pointdata, frame=s.frame)
+        polydata = PolyData(s.pointdata)
         l0 = len(self.address)
 
         if self.celldata is not None:
@@ -2279,6 +2289,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             k3d.Plot
                 A K3D Plot Widget, which is a result of a call to `k3d.plot`.
             """
+            warn_removed_plotting("PolyData.to_k3d", "K3D")
             exporter: Callable = exporters["k3d"]
             return exporter(self, *args, **kwargs)
 
@@ -2303,6 +2314,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             :func:`to_k3d`
             :func:`k3d.plot`
             """
+            warn_removed_plotting("PolyData.k3dplot", "K3D")
             plotter: Callable = plotters["k3d"]
             return plotter(self, *args, **kwargs)
 
@@ -2366,6 +2378,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         :func:`k3dplot`
         """
         backend = backend.lower()
+        if backend == "k3d":
+            warn_removed_plotting('PolyData.plot(backend="k3d")', "K3D")
         if notebook and backend == "k3d":
             return self.k3dplot(config_key=config_key, **kwargs)
         elif backend == "pyvista":
@@ -2387,6 +2401,30 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
 
 containers.register(PolyData)
+
+
+def _warn_if_not_a_block(key: Any, value: Any) -> None:
+    if isinstance(value, PolyData):
+        return
+    if key == "frame" and isinstance(value, FrameLike):
+        warn_change(
+            "`frame` is not a keyword of PolyData: the frame is stored as an item "
+            "named 'frame', and the points keep their own frame. From 4.0 on the "
+            "items of a PolyData are blocks only, and other items raise a TypeError. "
+            "Give the frame to the points, e.g. `PointData(x=coords, frame=frame)`",
+            FutureWarning,
+            stacklevel=caller_stacklevel(),
+        )
+        return
+    warn_change(
+        f"The item {key!r} of a PolyData is a {type(value).__name__}, not a "
+        "PolyData; from 4.0 on the items of a PolyData are blocks only, and other "
+        "items raise a TypeError. Keep other data in the configuration of the block "
+        "(`block.config`), and values per point or cell in `pointdata.data` or "
+        "`celldata.data`",
+        FutureWarning,
+        stacklevel=caller_stacklevel(),
+    )
 
 
 def _block_name(block: PolyData) -> str:
