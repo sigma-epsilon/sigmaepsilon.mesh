@@ -2,7 +2,7 @@
 
 **Implements:** [data-model-proposal.md](data-model-proposal.md). Section numbers (§) refer to the proposal.
 
-**Status:** in progress (current phase: P3). Progress is tracked per work package in section 2.
+**Status:** in progress (P5 done, release 3.8 next). Progress is tracked per work package in section 2.
 
 **Baseline:** `main` at `ad942db`, version 3.4.3, Python ≥ 3.10.
 
@@ -157,6 +157,8 @@ Planned with P3 for 3.7, released in 3.8 together with P5 (point 53).
 | P5.4 | Volume inputs: 2D cells need `t`, 1D cells need `A`, read through the field chain (per-cell array, uniform value). In 3.8 a missing input still counts as 1.0 but warns with `FutureWarning`; in 4.0 it raises `ValueError` naming the block and the field, and the chain gains the fallback to `config.attrs` (P6.3). | `data/celldata.py` | done |
 | P5.5 | Check that `JaggedArray` of `sigmaepsilon.math` holds offsets over a regular array with regular trailing axes (`n * var * 4`) and hands `(offsets, flat_values)` to kernels. If it doesn't, extend it in `sigmaepsilon.math` first (section 4). | `sigmaepsilon.math/linalg/sparse/jaggedarray.py` | done |
 | P5.6 | A read of a missing key that creates a block warns with `FutureWarning`, naming the tuple-key form `mesh["A", "Part1"] = ...`; it raises from 4.0 on (P6.6). | `data/polydata.py` | done |
+| P5.7 | An item of a `PolyData` that is not a block, set with `__setitem__` or given as a keyword of the constructor, warns with `FutureWarning`; it raises from 4.0 on (P6.6). `frame=` gets a message of its own. Added before the release, because everything 4.0 removes must warn in 3.8 (section 1.4). | `data/polydata.py` | done |
+| P5.8 | The K3D and Plotly support, removed in 4.0 (P6.7), warns with `DeprecationWarning`; `LineData.plot()` without a backend warns with `FutureWarning`, its default becomes PyVista. | `data/polydata.py`, `data/linedata.py`, `plotting/k3dplot.py`, `plotting/plotly/`, `io/to_k3d.py`, `_deprecation.py` | done |
 
 **Tests:** the alignment checks of §3.16 ("subtree: checks") as a test module; the §2.9 characterization tests flip; moving a block in the tree leaves its stored arrays untouched; ids before and after `lock()` agree.
 
@@ -310,6 +312,9 @@ These came up while mapping the proposal onto the code. None changes a decision 
 67. **`cells_coords()` stays a NumPy array where it can.** §3.9 gives `(nE, var, 3)`; over blocks with one number of nodes per cell, `cells_coords()` returns the `(nE, nNE, 3)` array of 3.7, and a `JaggedArray` only where 3.7 failed. `cell_field` does the same. `topology()` is always a `TopologyArray`, as before.
 68. **Volume weights don't warn — decided in P5.4.** The missing `t` or `A` warns in `thickness()` and in `areas()` of 1d cells, so `volumes()`, `volume()` and fem's masses warn. The default weights of `pull` and `nodal_distribution_factors` are volumes too, and would make averaging data on a shell mesh without `t` warn, and raise in 4.0. They use the measure of the cell (length or area) where the input is missing: the same numbers as the fallback of 1.0, without a warning, also in 4.0.
 69. **The missing-key warning — P5.6 and P5.5.** `PolyData.__getitem__` warns when an unlocked mesh lacks a plain key; the tuple-key assignment goes through `__missing__` directly and doesn't warn. P5.5 needs no change in `sigmaepsilon.math`: `JaggedArray(wrap=...)` holds an Awkward array of type `n * var * 3`, and `flatten(return_cuts=True)` gives the widths and the flat `(N, 3)` values.
+70. **Items other than blocks warn — P5.7.** `PolyData.__setitem__` and the keywords of the constructor warn for a value that is not a `PolyData`, a plain `DeepDict` included. A copy made by the package sets the items again without warning, so a mesh with an old item warns once, where the item is set. `PolyData(..., frame=frame)` stored the frame as an item and never set a frame (the frame of a block is the one of its points); its message says so and names `PointData(x=coords, frame=frame)`. `detach()` passed this keyword itself, and the tests and notebooks of `mesh` that passed it no longer do. `solid.fem` passes it to its mesh classes in about 40 places, which the fem port removes.
+71. **K3D and Plotly warn once per call — P5.8.** The functions and methods warn only when they are called from outside the package, so a method that delegates to a function warns once, naming the method. `LineData.plot(backend="plotly")` warns with `DeprecationWarning`; without a backend it plots with Plotly as before and warns with `FutureWarning`, because the result of the same call changes in 4.0. `plotting.ipynb` keeps its K3D section, with a note, until P6.7 switches it to PyVista.
+72. **`config` doesn't warn in 3.8.** The block configuration of 4.0 replaces `PolyData.config` without a shim (section 1.1). Most uses of `config` set PyVista options that keep their meaning, and a warning on every access would show on every plot; the change is described in the changelog and the migration guide of 4.0 (P8.2).
 
 ## 6. Risks
 

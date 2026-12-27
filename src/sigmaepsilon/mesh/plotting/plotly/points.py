@@ -1,4 +1,5 @@
 from ...config import __hasplotly__
+from ..._deprecation import warn_removed_plotting
 
 if not __hasplotly__:  # pragma: no cover
 
@@ -61,6 +62,9 @@ else:
             scatter_points_plotly(points, scalars=data, scalar_labels=scalar_labels)
 
         """
+        warn_removed_plotting(
+            "sigmaepsilon.mesh.plotting.scatter_points_plotly", "Plotly"
+        )
         x = coords[:, 0]
         y = coords[:, 1]
         z = coords[:, 2]

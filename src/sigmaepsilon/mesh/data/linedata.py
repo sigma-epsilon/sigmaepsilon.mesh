@@ -1,4 +1,7 @@
+from types import NoneType
+
 from .polydata import PolyData
+from .._deprecation import caller_stacklevel, warn_change, warn_removed_plotting
 from ..config import __hasplotly__
 
 if __hasplotly__:
@@ -26,12 +29,13 @@ class LineData(PolyData):
 
         Returns the figure object.
         """
+        warn_removed_plotting("LineData.__plot_plotly__", "Plotly")
         coords = self.coords()
         topo = self._local_topology_().to_numpy()
         kwargs.update(dict(scalars=scalars, fig=fig))
         return plot_lines_plotly(coords, topo, **kwargs)
 
-    def plot(self, *args, backend: str = "plotly", **kwargs):
+    def plot(self, *args, backend: str | NoneType = None, **kwargs):
         """
         Plots the mesh with or without data, using multiple possible backends.
 
@@ -40,9 +44,21 @@ class LineData(PolyData):
         backend: str, Optional
             The backend to use. Possible options are `plotly` and `vtk`
             (`vtk` is being managed through `PyVista`) at the moment.
-            Default is 'plotly'.
+            Default is 'plotly'. The support of Plotly is deprecated: without a
+            backend, a `FutureWarning` says that the default becomes PyVista in 4.0.
 
         """
+        if backend is None:
+            warn_change(
+                "`LineData.plot` plots with Plotly by default; from 4.0 on the support "
+                "of Plotly is removed and the default backend is PyVista. Pass "
+                '`backend="pyvista"` to plot with PyVista now',
+                FutureWarning,
+                stacklevel=caller_stacklevel(),
+            )
+            backend = "plotly"
+        elif backend.lower() == "plotly":
+            warn_removed_plotting('LineData.plot(backend="plotly")', "Plotly")
         if backend.lower() in ["vtk", "pyvista"]:
             return self.pvplot(*args, **kwargs)
         elif backend.lower() == "plotly":

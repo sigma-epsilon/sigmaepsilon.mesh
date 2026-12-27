@@ -1,4 +1,5 @@
 import unittest, sys
+import pytest
 
 from sigmaepsilon.mesh.space import CartesianFrame
 from sigmaepsilon.mesh.recipes import cylinder
@@ -203,10 +204,14 @@ class TestPolyDataPlot(unittest.TestCase):
         mesh["bodies", "H8"].config["k3d", "plot", "color"] = "cyan"
         mesh["bodies", "H8"].config["k3d", "plot", "opacity"] = 1.0
 
-        _ = mesh["lines", "L2"].k3dplot(
-            config_key=["k3d", "plot"], menu_visibility=False
-        )
-        _ = mesh.k3dplot(config_key=["k3d", "plot"], menu_visibility=False)
+        with pytest.warns(DeprecationWarning, match="PolyData.k3dplot"):
+            _ = mesh["lines", "L2"].k3dplot(
+                config_key=["k3d", "plot"], menu_visibility=False
+            )
+        with pytest.warns(DeprecationWarning, match="PolyData.k3dplot"):
+            _ = mesh.k3dplot(config_key=["k3d", "plot"], menu_visibility=False)
+        with pytest.warns(DeprecationWarning, match="PolyData.to_k3d"):
+            _ = mesh.to_k3d()
 
         mesh["lines", "L2"].celldata["scalars"] = 100 * np.random.rand(len(self.cdL2))
         mesh["surfaces", "Q4"].celldata["scalars"] = 100 * np.random.rand(len(self.cdQ4))
@@ -214,13 +219,14 @@ class TestPolyDataPlot(unittest.TestCase):
         scalars = mesh.pointdata.pull("scalars")
 
         cmap = matplotlib_color_maps.Jet
-        _ = mesh.plot(
-            backend="k3d",
-            scalars=scalars,
-            menu_visibility=False,
-            cmap=cmap,
-            notebook=True,
-        )
+        with pytest.warns(DeprecationWarning, match='backend="k3d"'):
+            _ = mesh.plot(
+                backend="k3d",
+                scalars=scalars,
+                menu_visibility=False,
+                cmap=cmap,
+                notebook=True,
+            )
 
 
 if __name__ == "__main__":

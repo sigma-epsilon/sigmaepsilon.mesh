@@ -21,7 +21,8 @@ KEY = PolyData._pv_config_key_
 
 
 def test_metadata_sits_in_the_dict_of_child_blocks(mixed_mesh: PolyData):
-    mixed_mesh["Solids"]["material"] = "steel"
+    with pytest.warns(FutureWarning, match="items of a PolyData are blocks only"):
+        mixed_mesh["Solids"]["material"] = "steel"
 
     assert mixed_mesh["Solids"]["material"] == "steel"
     assert list(mixed_mesh["Solids"].keys()) == ["material"]

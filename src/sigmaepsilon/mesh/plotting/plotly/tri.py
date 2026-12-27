@@ -1,4 +1,5 @@
 from ...config import __hasplotly__
+from ..._deprecation import warn_removed_plotting
 
 if not __hasplotly__:  # pragma: no cover
 
@@ -63,6 +64,7 @@ else:
             data = np.random.rand(len(points))
             triplot_plotly(points, triangles, data, plot_edges=True)
         """
+        warn_removed_plotting("sigmaepsilon.mesh.plotting.triplot_plotly", "Plotly")
         x = points[:, 0]
         y = points[:, 1]
         z = points[:, 2]

@@ -78,19 +78,19 @@ class TestScenario1(unittest.TestCase):
         coords, topo = base.coords(), base.topology().to_numpy()
 
         mesh["mesh_1"] = PolyData(
-            PointData(x=coords), H8(topology=topo), frame=frame_1
+            PointData(x=coords, frame=frame_1), H8(topology=topo)
         )
 
         mesh["mesh_2"] = PolyData(
-            PointData(x=coords), H8(topology=topo), frame=frame_2
+            PointData(x=coords, frame=frame_2), H8(topology=topo)
         )
 
         mesh["mesh_3"] = PolyData(
-            PointData(x=coords), H8(topology=topo), frame=frame_3
+            PointData(x=coords, frame=frame_3), H8(topology=topo)
         )
 
         mesh["mesh_4"] = PolyData(
-            PointData(x=coords), H8(topology=topo), frame=frame_4
+            PointData(x=coords, frame=frame_4), H8(topology=topo)
         )
 
 

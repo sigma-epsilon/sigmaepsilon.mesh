@@ -443,6 +443,59 @@ caught. Create nested blocks with a tuple key:
      - ``mesh["A", "Part1"] = PolyData(...)``
 
 
+Items
+=====
+
+*Changed in 3.8.* The items of a ``PolyData`` are blocks. In 3.x an item of another
+type is still stored, with a ``FutureWarning``; from 4.0 on it raises ``TypeError``.
+The same goes for keywords of the constructor that are not blocks. ``frame=`` is one of
+them: it never set a frame, it stored the frame as an item named ``'frame'``, so the
+points kept their own frame.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``PolyData(pd, cd, frame=frame)``
+     - ``PolyData(PointData(x=coords, frame=frame), cd)``
+   * - ``mesh["Solids"]["material"] = "steel"``
+     - keep it in the configuration of the block, ``mesh["Solids"].config``
+   * - ``mesh["Solids"]["density"] = values``, one value per cell
+     - ``mesh["Solids"].celldata.data["density"] = values``
+
+The configuration of a block changes in 4.0, see the changelog of 4.0.
+
+
+Plotting with K3D and Plotly
+============================
+
+*Deprecated in 3.8.* 4.0 removes the support of K3D and Plotly. The functions and
+methods below warn with a ``DeprecationWarning``. Plot with PyVista or Matplotlib
+instead.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``mesh.k3dplot(...)``, ``mesh.plot(backend="k3d", ...)``
+     - ``mesh.pvplot(...)``, ``mesh.plot(backend="pyvista", ...)``
+   * - ``mesh.to_k3d()``, ``sigmaepsilon.mesh.io.to_k3d``
+     - ``mesh.to_pv()``
+   * - ``sigmaepsilon.mesh.plotting.k3dplot``
+     - ``sigmaepsilon.mesh.plotting.pvplot``
+   * - ``plot_lines_plotly``, ``scatter_lines_plotly``, ``scatter_points_plotly``,
+       ``triplot_plotly`` of ``sigmaepsilon.mesh.plotting``
+     - ``mesh.pvplot(...)``, or ``triplot_mpl_mesh`` and ``triplot_mpl_data`` of
+       ``sigmaepsilon.mesh.plotting`` for triangles with Matplotlib
+   * - ``line_mesh.plot()``, ``line_mesh.plot(backend="plotly")``
+     - ``line_mesh.plot(backend="pyvista")``
+
+``LineData.plot`` plots with Plotly by default. Called without a backend, it warns
+with a ``FutureWarning``: from 4.0 on the default backend is PyVista.
+
+
 Labels
 ======
 
