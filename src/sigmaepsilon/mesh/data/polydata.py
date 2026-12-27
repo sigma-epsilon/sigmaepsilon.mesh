@@ -48,6 +48,7 @@ from .._deprecation import (
     warn_deprecated,
 )
 from ._state import deepcopy_from_state
+from .blockconfig import BlockConfig
 from .cascade import cascade, jagged_rows
 from .pointdata import PointData
 from .registry import containers
@@ -204,6 +205,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
     base_label: ClassVar[str | None] = None
 
     pointdata_class: ClassVar[type[PointData]] = PointData
+    # the model of `config` from 4.0 on
+    config_class: ClassVar[type[BlockConfig]] = BlockConfig
     # set by subclasses that use the deprecated `_point_array_class_`
     _pointcloud_class_: ClassVar[type[PointCloud] | None] = None
 
@@ -226,6 +229,13 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
                 )
                 setattr(cls, new, cls.__dict__[old])
                 delattr(cls, old)
+        if not (
+            isinstance(cls.config_class, type)
+            and issubclass(cls.config_class, BlockConfig)
+        ):
+            raise TypeError(
+                f"{cls.__name__}.config_class must be a subclass of BlockConfig"
+            )
         containers.register(cls)
 
     def __init__(

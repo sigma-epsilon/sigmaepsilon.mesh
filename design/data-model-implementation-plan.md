@@ -2,7 +2,7 @@
 
 **Implements:** [data-model-proposal.md](data-model-proposal.md). Section numbers (§) refer to the proposal.
 
-**Status:** in progress (P5 done, release 3.8 next). Progress is tracked per work package in section 2.
+**Status:** in progress (3.8 released, P6 in progress). Progress is tracked per work package in section 2.
 
 **Baseline:** `main` at `ad942db`, version 3.4.3, Python ≥ 3.10.
 
@@ -164,11 +164,11 @@ Planned with P3 for 3.7, released in 3.8 together with P5 (point 53).
 
 **Exit:** release 3.8, the last 3.x release with new features.
 
-### P6. Block configuration and plotting — release 4.0 (§3.6, §3.10 plotting, §6 step 8) — not started
+### P6. Block configuration and plotting — release 4.0 (§3.6, §3.10 plotting, §6 step 8) — in progress
 
 | # | Work | Files | Status |
 |---|---|---|---|
-| P6.1 | Pydantic models `Attrs` (with `Cascade()` markers, `extra="allow"`), `Style` (`extra="forbid"`), `BlockConfig` (`attrs`, `style`, `backend_styles`, `named_styles`, `meta`); `config_class` on `PolyData`. Local values only through `model_fields_set`; a subclass that redeclares an attribute name raises. Values under undeclared keys of `Attrs` must be JSON-serializable, checked when they are set; keys that aren't valid Python names are reached through `get` / `set` methods of `Attrs`. | `data/blockconfig.py` (new) | – |
+| P6.1 | Pydantic models `Attrs` (with `Cascade()` markers, `extra="allow"`), `Style` (`extra="forbid"`), `BlockConfig` (`attrs`, `style`, `backend_styles`, `named_styles`, `meta`); `config_class` on `PolyData`. Local values only through `model_fields_set`; a subclass that redeclares an attribute name raises. Values under undeclared keys of `Attrs` must be JSON-serializable, checked when they are set; keys that aren't valid Python names are reached through `get` / `set` methods of `Attrs`. | `data/blockconfig.py` (new) | done |
 | P6.2 | Replace `PolyData.config`, `_init_config_`, `_get_config_` and the `("pv", "default")` keys. Port `LineData` and `TriMesh` defaults to presets (P6.4). | `data/polydata.py`, `data/linedata.py`, `data/trimesh.py`, `plotting/pvplot.py` | – |
 | P6.3 | `resolved_attrs()`; `resolved_style(backend, name)` returning a new `Style`, with the lookup order of §3.6 (block override, block neutral, each ancestor the same way, preset, base default); named styles; backend options cascading per option. Volume inputs fall back to `config.attrs.t` / `A` and raise when the chain ends (P5.4). | `data/polydata.py`, `data/blockconfig.py` | – |
 | P6.4 | Plotting registries: backends (with availability from `config.py`), renderers by backend and cell type with lookup by label, `base_label` chain, then dimension; presets keyed the same way, mutable for the session through `presets()`, never saved. Entry point group `sigmaepsilon.mesh.renderers`. | `plotting/registry.py` (new), `plotting/renderers/` (new) | – |
@@ -315,6 +315,8 @@ These came up while mapping the proposal onto the code. None changes a decision 
 70. **Items other than blocks warn — P5.7.** `PolyData.__setitem__` and the keywords of the constructor warn for a value that is not a `PolyData`, a plain `DeepDict` included. A copy made by the package sets the items again without warning, so a mesh with an old item warns once, where the item is set. `PolyData(..., frame=frame)` stored the frame as an item and never set a frame (the frame of a block is the one of its points); its message says so and names `PointData(x=coords, frame=frame)`. `detach()` passed this keyword itself, and the tests and notebooks of `mesh` that passed it no longer do. `solid.fem` passes it to its mesh classes in about 40 places, which the fem port removes.
 71. **K3D and Plotly warn once per call — P5.8.** The functions and methods warn only when they are called from outside the package, so a method that delegates to a function warns once, naming the method. `LineData.plot(backend="plotly")` warns with `DeprecationWarning`; without a backend it plots with Plotly as before and warns with `FutureWarning`, because the result of the same call changes in 4.0. `plotting.ipynb` keeps its K3D section, with a note, until P6.7 switches it to PyVista.
 72. **`config` doesn't warn in 3.8.** The block configuration of 4.0 replaces `PolyData.config` without a shim (section 1.1). Most uses of `config` set PyVista options that keep their meaning, and a warning on every access would show on every plot; the change is described in the changelog and the migration guide of 4.0 (P8.2).
+73. **No 3.9 — decided with the user after 3.8.** 3.8 is the last 3.x release, so P6 and P7 land on `dev` through `phase/p6`, without a `release/4.0` branch. Fixes for 3.x go to `maint/3.x` (P8.6).
+74. **Local values of the configuration — P6.1.** A value counts as set if it is in `model_fields_set`, or, for a nested model or a dict, if it holds anything, since those are changed in place (`config.attrs.material = ...`, `config.meta["axisvm"] = {...}`), which pydantic doesn't record. `local_values()` returns the values set as JSON values, and `model_validate` turns them back into an equal model with the same values set; `unset(name)` removes a value, so that the default or the value of the blocks above applies again. The undeclared keys of `Attrs` are typed `JsonValue` (pydantic 2.5, the new minimum), so a value that isn't JSON raises a `ValidationError` and is not stored. `BlockConfig` rejects unknown parts; a subclass that changes the style model declares it for `style`, `backend_styles` and `named_styles` alike, or raises. `Style` checks its ranges (opacity in [0, 1], positive widths and sizes).
 
 ## 6. Risks
 

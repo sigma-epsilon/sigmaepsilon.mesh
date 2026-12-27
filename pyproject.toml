@@ -42,7 +42,7 @@ dependencies = [
     "packaging>=22.0",
     "sectionproperties>=3.1.2",
     "meshio>=5.3.5",
-    "pydantic>=2.0",
+    "pydantic>=2.5",
     "typing-extensions>=4.0",
 ]
 

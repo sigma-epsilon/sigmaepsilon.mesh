@@ -5654,7 +5654,7 @@ requires-dist = [
     { name = "numba", specifier = ">=0.57" },
     { name = "numpy", specifier = ">=1.24" },
     { name = "packaging", specifier = ">=22.0" },
-    { name = "pydantic", specifier = ">=2.0" },
+    { name = "pydantic", specifier = ">=2.5" },
     { name = "scipy", specifier = ">=1.10" },
     { name = "sectionproperties", specifier = ">=3.1.2" },
     { name = "sigmaepsilon-core", specifier = ">=1.4.1" },
