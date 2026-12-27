@@ -1,4 +1,5 @@
 from ..config import __hask3d__, __hasmatplotlib__
+from .._deprecation import warn_removed_plotting
 from ..helpers import exporters
 
 if not (__hask3d__ and __hasmatplotlib__):  # pragma: no cover
@@ -48,6 +49,7 @@ else:
         object
             A K3D Plot Widget, which is a result of a call to `k3d.plot`.
         """
+        warn_removed_plotting("sigmaepsilon.mesh.io.to_k3d", "K3D")
         if scene is None:
             scene = k3d.plot(menu_visibility=menu_visibility)
 

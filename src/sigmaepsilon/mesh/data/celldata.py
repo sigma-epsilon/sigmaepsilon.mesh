@@ -21,10 +21,8 @@ from sigmaepsilon.core import classproperty
 from sigmaepsilon.math import (
     atleast1d,
     atleast2d,
-    atleast3d,
     atleastnd,
     ascont,
-    repeat,
 )
 from sigmaepsilon.math.linalg import ReferenceFrame
 from sigmaepsilon.math.utils import to_range_1d
@@ -47,6 +45,8 @@ from ..typing import (
 )
 from .akwrapper import AkWrapper, AwkwardLike
 from .fields import FieldHost, FieldSpec
+from .holder import id_property
+from .frames import FrameStorage
 from .meta import DataMeta
 from ..space import PointCloud, CartesianFrame
 from ..utils import (
@@ -137,8 +137,16 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         field `connectivity`. It can also be the first positional argument, or be
         given as `connectivity`. Default is None.
     frames: numpy.ndarray or ReferenceFrame, Optional
-        Coordinate axes representing cartesian coordinate frames, one for every cell
-        or one for all of them. Default is None.
+        The frames of the cells, as the axes of one frame for all cells (shape
+        ``(d, d)``), of one frame for every cell (shape ``(nE, d, d)``), or of
+        ``k`` frames that `frame_index` picks from (shape ``(k, d, d)``). The
+        rows of a frame are its axes in the ambient frame. The frames are fixed
+        after construction. Without them, the cell type computes them when they
+        are first needed: lines and surfaces get frames of their own, solids the
+        frame of their points. Default is None.
+    frame_index: numpy.ndarray, Optional
+        For every cell, the index of its frame in `frames`, e.g. for 10⁵ beams with
+        3 orientations. Each of the frames is stored once. Default is None.
     activity: numpy.ndarray or bool, Optional
         The activity of the cells, a bool for each of them or one for all.
     t: numpy.ndarray or float, Optional
@@ -185,7 +193,13 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
     >>> "load" in cells
     True
     >>> list(cells.core), list(cells.data)
-    (['connectivity', 't', 'id'], ['load'])
+    (['connectivity', 't'], ['load'])
+
+    The ids of the cells are not stored, they follow from the place of the block in its
+    mesh:
+
+    >>> cells.id.tolist()
+    [0]
 
     See Also
     --------
@@ -241,6 +255,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         fields: Optional[Union[dict, NoneType]] = None,
         activity: Optional[Union[ndarray, bool, NoneType]] = None,
         frames: Optional[Union[ndarray, ReferenceFrame, NoneType]] = None,
+        frame_index: Optional[Union[ndarray, NoneType]] = None,
         areas: Optional[Union[ndarray, float, NoneType]] = None,
         db: Optional[Union[AwkwardLike, "CellData", NoneType]] = None,
         i: Optional[Union[ndarray, NoneType]] = None,
@@ -277,11 +292,14 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
                 self.activity = activity
 
             if isinstance(i, ndarray):
-                self.id = i
+                self.id = i  # deprecated, warns
 
+            ids = kwargs.pop("id", None)
             core = type(self).Schema.fields()
             for name in [k for k in kwargs if k in core]:
                 self.core.set(name, kwargs.pop(name))
+            if ids is not None:
+                self.id = ids  # deprecated, warns
 
             fields = {} if fields is None else dict(fields)
             if self.has_connectivity:
@@ -293,9 +311,11 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             for k, v in fields.items():
                 self._write_any(k, v)
 
+        if frame_index is not None and frames is None:
+            raise TypeError("'frame_index' needs the 'frames' it picks from.")
         if frames is not None and self._store.n_items is not None:
             if isinstance(frames, (ReferenceFrame, ndarray)):
-                self.frames = frames
+                self._set_frames_(frames, index=frame_index)
             else:
                 raise TypeError(
                     "'frames' must be a NumPy array, or a "
@@ -327,6 +347,13 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         state = super().__getstate__()
         state["_container"] = None
         return state
+
+    def __setstate__(self, state: dict) -> None:
+        state = dict(state)
+        frames = state.get("_frames_")
+        super().__setstate__(state)
+        if isinstance(frames, ndarray):  # pickled by 3.7
+            self._set_frames_(frames)
 
     def __copy__(self) -> "CellData":
         result = super().__copy__()
@@ -425,10 +452,12 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         warn_deprecated("CellData.has_nodes", "CellData.has_connectivity")
         return self.has_connectivity
 
+    id = id_property("cells")
+
     @property
     def has_id(self) -> bool:
-        """`True` if the global indices of the cells are set."""
-        return self._store.has_value("id", True)
+        """`True` if the cells have global ids: they are in a mesh, or were given."""
+        return self._store.has_value("id", True) or self._computed_id_() is not None
 
     @property
     def has_frames(self) -> bool:
@@ -450,55 +479,79 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
     @property
     def frames(self) -> ndarray:
         """
-        Returns local coordinate frames of the cells as a 3d NumPy float array,
-        where the first axis runs along the cells of the block. If the frames are not
-        set, they are calculated from the geometry of the cells and stored.
+        Returns the frames of the cells as a read-only 3d NumPy float array of shape
+        ``(nE, d, d)``, whose first axis runs along the cells of the block. The rows
+        of a frame are its axes in the ambient frame. If the frames are not set, the
+        cell type computes them and stores them first.
+
+        The frames are stored in the form they were given in (one frame for all the
+        cells, one for every cell, or a few that the cells pick from), and the array
+        is a view of them where it can be: write to a copy, not to the result.
+        ``ReferenceFrame(cd.frames)`` returns them as a frame object.
         """
-        if not self.has_frames and hasattr(self, "Geometry"):
-            if (nD := self.Geometry.number_of_spatial_dimensions) == 1:
-                coords = self.source_coords()
-                topo = self.topology().to_numpy()
-                self.frames = frames_of_lines(coords, topo)
-            elif nD == 2:
-                coords = self.source_coords()
-                topo = self.topology().to_numpy()
-                self.frames = frames_of_surfaces(coords, topo)
-            elif nD == 3:
-                self.frames = self.source_frame()
-            else:  # pragma: no cover
-                raise TypeError(
-                    "Invalid Geometry class. The 'number of spatial dimensions'"
-                    " must be 1, 2 or 3."
-                )
-        return self._frames_
+        storage = self._stored_frames_()
+        return None if storage is None else storage.expand()
 
     @frames.setter
     def frames(self, value: Union[ReferenceFrame, ndarray]) -> None:
         """
-        Sets local coordinate frames of the cells.
-
-        Parameters
-        ----------
-        value: numpy.ndarray
-            A 3d float array.
+        Sets the frames of the cells. Deprecated: the frames are fixed after
+        construction from 4.0 on, give them to the constructor.
         """
-        if isinstance(value, ReferenceFrame):
-            frames = value.show()
-        elif isinstance(value, ndarray):
-            frames = value
-        else:
-            raise TypeError(f"Expected ndarray or ReferenceFrame, got {type(value)}.")
+        cls = type(self).__name__
+        warn_change(
+            f"Setting `{cls}.frames` after construction is deprecated; it is removed "
+            f"in 4.0, where the frames of the cells are fixed. Give them to the "
+            f"constructor, `{cls}(..., frames=...)`",
+            DeprecationWarning,
+            stacklevel=caller_stacklevel(),
+        )
+        self._set_frames_(value)
 
-        frames = atleast3d(np.asarray(frames, dtype=float))
+    def _set_frames_(
+        self,
+        value: Union[ReferenceFrame, ndarray, FrameStorage],
+        index: Optional[ndarray] = None,
+    ) -> None:
+        """Stores the frames of the cells, in the form they are given in."""
+        self._frames_ = FrameStorage.from_value(value, len(self), index=index)
 
-        if len(frames) == 1:
-            frames = repeat(frames[0], len(self))
-        elif len(frames) != len(self):
-            raise ValueError(
-                f"Expected one frame or {len(self)} frames, got {len(frames)}."
+    def _default_frames_(self) -> Optional[Union[ndarray, ReferenceFrame]]:
+        """
+        Returns the frames of cells created without them, or None if the cell type
+        has none. Lines and surfaces get frames of their own, solids the frame of the
+        point cloud. Cell types with other frames override this method.
+        """
+        if not hasattr(self, "Geometry"):
+            return None
+        if (nD := self.Geometry.number_of_spatial_dimensions) == 1:
+            return frames_of_lines(self.source_coords(), self.topology().to_numpy())
+        elif nD == 2:
+            return frames_of_surfaces(self.source_coords(), self.topology().to_numpy())
+        elif nD == 3:
+            return self.source_frame()
+        else:  # pragma: no cover
+            raise TypeError(
+                "Invalid Geometry class. The 'number of spatial dimensions'"
+                " must be 1, 2 or 3."
             )
 
-        self._frames_ = frames
+    def _frame_storage_(self) -> Optional[FrameStorage]:
+        """
+        Returns the stored frames, computed first if they are not set. Kernels read
+        this instead of :attr:`frames`, so the frames are not expanded.
+        """
+        if self._frames_ is None and type(self).frames.fget is not _frames_getter:
+            # a subclass of 3.6 that computes its frames in the property
+            self.frames
+        return self._stored_frames_()
+
+    def _stored_frames_(self) -> Optional[FrameStorage]:
+        if self._frames_ is None:
+            default = self._default_frames_()
+            if default is not None:
+                self._set_frames_(default)
+        return self._frames_
 
     def set_nodal_distribution_factors(self, factors: ndarray, key: str = None) -> None:
         """
@@ -903,17 +956,34 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
 
     def thickness(self) -> ndarray:
         """
-        Returns the thicknesses of the cells. If not set, a thickness
-        of 1.0 is returned for each cell. Only for 2d cells.
+        Returns the thicknesses of the cells. Only for 2d cells.
+
+        Without a thickness, a thickness of 1.0 is returned for each cell with a
+        `FutureWarning`; from 4.0 on it raises a `ValueError`.
         """
         if self.Geometry.number_of_spatial_dimensions == 2:
             if self.has_thickness:
                 t = self.t
             else:
+                self._warn_missing_input_("t", "thickness")
                 t = np.ones(len(self), dtype=float)
             return t
         else:
             raise NotImplementedError("This is only for 2d cells")
+
+    def _warn_missing_input_(self, name: str, what: str) -> None:
+        container = self.__dict__.get("_container")
+        address = None if container is None else container.address
+        where = f"block {list(address)}" if address else "the root block"
+        if container is None:
+            where = "a block outside of a mesh"
+        warn_change(
+            f"The {self.label} cells of {where} have no {what} {name!r}; it counts "
+            f"as 1.0 until 4.0, and raises a ValueError from 4.0 on. Set it on the "
+            f"cells, e.g. `cells.{name} = 1.0`",
+            FutureWarning,
+            stacklevel=caller_stacklevel(),
+        )
 
     def length(self) -> float:
         """
@@ -952,13 +1022,16 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
 
         Note
         ----
-        For 1d cells, the cross sectional areas are returned.
+        For 1d cells, the cross sectional areas `A` are returned. Without them, an
+        area of 1.0 is returned for each cell with a `FutureWarning`; from 4.0 on it
+        raises a `ValueError`.
         """
         NDIM: int = self.Geometry.number_of_spatial_dimensions
         if NDIM == 1:
             if self.has_areas:
                 return self.A
             else:
+                self._warn_missing_input_("A", "cross-sectional area")
                 return np.ones((len(self)))
         elif NDIM == 2:
             coords = self.source_coords()
@@ -1000,6 +1073,17 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             return cell_measures(ecoords, dshp, quad.weight)
         else:  # pragma: no cover
             raise NotImplementedError
+
+    def _weight_volumes_(self) -> ndarray:
+        """
+        The volumes of the cells as weights: the measures of the cells where the
+        thickness or the cross-sectional area is missing, without a warning.
+        """
+        NDIM: int = self.Geometry.number_of_spatial_dimensions
+        missing = (NDIM == 1 and not self.has_areas) or (
+            NDIM == 2 and not self.has_thickness
+        )
+        return self.measures() if missing else self.volumes()
 
     def source_points(self) -> PointCloud:
         """
@@ -1095,15 +1179,21 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             of the cells. Default is None.
         """
         if isinstance(target, CartesianFrame):
-            frames = target.show()
+            axes, index = target.show(), None
         else:
-            frames = self.frames
+            storage = self._frame_storage_()
+            axes, index = storage.axes, storage.index
 
         topo = self.topology().to_numpy()
         coords = self.source_coords()
         centers = self.loc_to_glob(self.Geometry.master_center())
         res = points_of_cells(
-            coords, topo, local_axes=frames, centralize=True, centers=centers
+            coords,
+            topo,
+            local_axes=axes,
+            frame_index=index,
+            centralize=True,
+            centers=centers,
         )
 
         if self.Geometry.number_of_spatial_dimensions == 2:
@@ -1514,7 +1604,7 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         Returns the normals of the cells as a 2d NumPy array.
         """
         if self.Geometry.number_of_spatial_dimensions == 2:
-            return ascont(self.frames[:, 2, :])
+            return ascont(self._frame_storage_().axis(2))
         else:
             raise NotImplementedError("This is only available for 2d cells.")
 
@@ -1585,7 +1675,6 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         """
 
         if self.Geometry.number_of_spatial_dimensions == 3:
-            coords = self.source_coords()
             grid = self.to_pv(detach=False)
             if "algorithm" in signature(grid.extract_surface).parameters:
                 # newer versions of PyVista warn that the default changes
@@ -1597,10 +1686,11 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             if detach:
                 return s.points, topo
             else:
-                coords = self.source_coords()
-                imap = index_of_closest_point(coords, np.array(s.points, dtype=float))
+                # the points of the grid are in the ambient frame, like in `to_vtk`
+                ambient = self.container.source().coords()
+                imap = index_of_closest_point(ambient, np.array(s.points, dtype=float))
                 topo = rewire(topo, imap)
-                return coords, topo
+                return self.source_coords(), topo
         else:
             raise NotImplementedError
 
@@ -1614,15 +1704,38 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             raise NotImplementedError
 
     def _rotate_(self, *args, **kwargs):
-        # this is triggered upon transformations performed on the hosting pointcloud
+        """
+        Deprecated and removed in 4.0, like :meth:`PolyData.rotate`. Turns the frames
+        of the cells.
+        """
+        warn_change(
+            f"`{type(self).__name__}._rotate_` is deprecated; it is removed in 4.0, "
+            "like `PolyData.rotate`, since the frames of the cells are fixed after "
+            "construction",
+            DeprecationWarning,
+            stacklevel=caller_stacklevel(),
+        )
+        self._rotate_frames_(*args, **kwargs)
+
+    def _rotate_frames_(self, *args, **kwargs):
+        # called by the rotations of the hosting mesh, turns every stored frame once
         if self.has_frames:
+            storage = self._frames_
+            axes = storage.axes
             source_frame = self.container.source().frame
-            new_frames = (
-                CartesianFrame(self.frames, assume_cartesian=True)
+            new_axes = (
+                CartesianFrame(
+                    axes if axes.ndim == 3 else axes[None], assume_cartesian=True
+                )
                 .rotate(*args, **kwargs)
                 .show(source_frame)
             )
-            self.frames = new_frames
+            if axes.ndim == 2:
+                new_axes = new_axes[0]
+            self._frames_ = FrameStorage(new_axes, len(self), index=storage.index)
+
+
+_frames_getter = CellData.frames.fget
 
 
 class CellData1d(CellData[PolyDataT, PointDataT]):

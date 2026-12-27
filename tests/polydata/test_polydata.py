@@ -1,3 +1,4 @@
+import pytest
 import os
 import unittest
 from typing import Iterable
@@ -75,13 +76,13 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
         coords, topo, _ = triangulate(size=(100, 100), shape=(4, 4))
         pd = PointData(x=coords, frame=A)
         pd["random_data"] = np.random.rand(coords.shape[0])
-        cd = T3(topology=topo, frames=A)
+        cd = T3(topology=topo, frames=A, t=1.0)
         cd["random_data"] = np.random.rand(topo.shape[0])
         tri = TriMesh(pd, cd)
 
         coords, topo = grid(size=(100, 100), shape=(4, 4), eshape="Q4")
         pd = PointData(x=coords, frame=A)
-        cd = Q4(topology=topo, frames=A)
+        cd = Q4(topology=topo, frames=A, t=1.0)
         cd["random_data"] = np.random.rand(topo.shape[0])
         grid2d = PolyData(pd, cd)
 
@@ -91,7 +92,7 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
         cd["random_data"] = np.random.rand(topo.shape[0])
         grid3d = PolyData(pd, cd)
 
-        mesh = PolyData(frame=A)
+        mesh = PolyData()
         mesh["tri", "T3"] = tri.move(np.array([0.0, 0.0, -50]))
         mesh["grids", "Q4"] = grid2d.move(np.array([0.0, 0.0, 50]))
         mesh["grids", "H8"] = grid3d
@@ -127,7 +128,8 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
         self.assertIsInstance(mesh.cell_fields, Iterable)
 
         self.assertIsInstance(mesh["grids", "Q4"].celldata.frames, np.ndarray)
-        mesh["grids", "Q4"].celldata.frames = mesh["grids", "Q4"].celldata.frames
+        with self.assertWarns(DeprecationWarning):
+            mesh["grids", "Q4"].celldata.frames = mesh["grids", "Q4"].celldata.frames
 
         mesh._in_all_pointdata_("_")
         mesh._in_all_celldata_("_")
@@ -166,9 +168,10 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
         self.assertIsInstance(mesh["grids", "Q4"].topology().to_numpy(), np.ndarray)
 
         topo, _ = mesh.topology(return_inds=True)
-        mesh.cell_ids()
+        with pytest.warns(DeprecationWarning, match="PolyData.id"):
+            self.assertTrue(np.array_equal(mesh.cell_ids(), mesh.id))
         mesh["grids", "Q4"].topology(return_inds=True)
-        mesh["grids", "Q4"].cell_ids()
+        self.assertEqual(len(mesh["grids", "Q4"].id), len(mesh["grids", "Q4"].celldata))
 
         nE = self.mesh.number_of_cells()
         self.assertEqual(nE, topo.shape[0])

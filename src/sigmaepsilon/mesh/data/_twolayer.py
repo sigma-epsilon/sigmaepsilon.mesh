@@ -3,6 +3,7 @@ Support for cell types written before version 3.6, which hold their data in a se
 object, an instance of the class set as their `data_class`. It is removed in 4.0.
 """
 
+import weakref
 from types import NoneType
 from typing import Any, ClassVar
 
@@ -27,7 +28,12 @@ class TwoLayerCellData(CellData):
     @property
     def db(self) -> Any:
         """The object that holds the data."""
-        return self._db
+        db = self._db
+        # its ids are the ones of the cells, which know their place in the mesh
+        owner = db.__dict__.get("_id_owner_")
+        if owner is None or owner() is not self:
+            db.__dict__["_id_owner_"] = weakref.ref(self)
+        return db
 
     @db.setter
     def db(self, value: Any) -> NoneType:

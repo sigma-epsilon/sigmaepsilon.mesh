@@ -75,10 +75,10 @@ def test_the_first_write_of_the_primary_field_fixes_the_number_of_items():
     # only uniform values fit before
     cells.activity = True
     with pytest.raises(ValueError):
-        cells.id = np.arange(3)
+        cells.data["load"] = np.arange(3)
 
     cells.connectivity = np.zeros((3, 8), dtype=int)
-    cells.id = np.arange(3)
+    cells.data["load"] = np.arange(3)
     assert len(cells) == 3 and np.all(cells.activity)
 
 
@@ -94,7 +94,8 @@ def test_uniform_core_fields():
 def test_constructor_keywords_are_the_names_of_the_schema():
     topology = np.array([[0, 1], [1, 2]])
 
-    cells = L2(connectivity=topology, A=np.array([1.0, 2.0]), id=np.array([5, 6]))
+    with pytest.warns(DeprecationWarning, match="it is removed in 4.0"):
+        cells = L2(connectivity=topology, A=np.array([1.0, 2.0]), id=np.array([5, 6]))
 
     assert np.array_equal(cells.connectivity, topology)
     assert np.array_equal(cells.A, [1.0, 2.0])

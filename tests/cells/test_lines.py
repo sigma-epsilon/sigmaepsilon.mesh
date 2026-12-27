@@ -21,7 +21,7 @@ class TestLineCells(unittest.TestCase):
 
         pd = PointData(x=coords)
         cd = L2(topology=topo, frames=frames)
-        mesh = PolyData(pd, cd, frame=frame)
+        mesh = PolyData(pd, cd)
 
         jac = cd.jacobian_matrix()
         self.assertTrue(isinstance(jac, np.ndarray))

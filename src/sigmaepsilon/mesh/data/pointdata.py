@@ -12,6 +12,7 @@ from sigmaepsilon.math.linalg.sparse import csr_matrix
 from .._deprecation import renamed_keyword, warn_deprecated
 from .akwrapper import AkWrapper
 from .fields import FieldSpec
+from .holder import id_property
 from .meta import DataMeta
 from ._state import frame_from_state, frame_to_state
 from ..space import CartesianFrame, PointCloud
@@ -19,6 +20,11 @@ from ..typing import PolyDataProtocol
 from ..utils import collect_nodal_data
 
 __all__ = ["PointData"]
+
+
+def _copy_frame(frame: FrameLike | NoneType) -> FrameLike | NoneType:
+    # frames of sigmaepsilon.math have no parent, their axes are in the ambient frame
+    return frame_from_state(frame_to_state(frame))
 
 
 def gen_frame(coords: ndarray) -> CartesianFrame:
@@ -49,8 +55,9 @@ class PointData(AkWrapper, metaclass=DataMeta):
     coords: numpy.ndarray, Optional
         Deprecated, use `x`.
     frame: CartesianFrame, Optional
-        The coordinate frame the points are understood in. Default is `None`, which
-        means the standard global frame (the ambient frame).
+        The coordinate frame the points are understood in. The points keep a copy of
+        it, fixed after construction. Default is `None`, which means the standard
+        global frame (the ambient frame).
     fields: dict, Optional
         User fields to add, by name. Default is `None`.
     **kwargs: dict, Optional
@@ -64,10 +71,9 @@ class PointData(AkWrapper, metaclass=DataMeta):
     >>> coords = triangulate(size=(800, 600), shape=(10, 10))[0]
     >>> pd = PointData(x=coords, frame=frame)
     >>> pd.activity = np.ones((len(pd)), dtype=bool)
-    >>> pd.id = np.arange(len(pd))
     >>> pd["temperature"] = np.full(len(pd), 20.0)
     >>> list(pd.core), list(pd.data)
-    (['x', 'activity', 'id'], ['temperature'])
+    (['x', 'activity'], ['temperature'])
     """
 
     class Schema:
@@ -122,9 +128,12 @@ class PointData(AkWrapper, metaclass=DataMeta):
 
             self.x = X
 
+            ids = kwargs.pop("id", None)
             core = type(self).Schema.fields()
             for name in [k for k in kwargs if k in core]:
                 self.core.set(name, kwargs.pop(name))
+            if ids is not None:
+                self.id = ids  # deprecated, warns
 
             nP = len(X)
             fields = {} if fields is None else dict(fields)
@@ -135,10 +144,11 @@ class PointData(AkWrapper, metaclass=DataMeta):
             for k, v in fields.items():
                 self._write_any(k, v)
 
-        # coordinate frame
-        if not isinstance(frame, FrameLike):
-            if x is not None:
-                frame = gen_frame(x)
+        # coordinate frame, a copy so that changing the given one doesn't move the points
+        if isinstance(frame, FrameLike):
+            frame = _copy_frame(frame)
+        elif x is not None:
+            frame = gen_frame(x)
 
         self._frame = frame
         self._container = container
@@ -157,7 +167,7 @@ class PointData(AkWrapper, metaclass=DataMeta):
 
     def __copy__(self) -> "PointData":
         result = super().__copy__()
-        result._frame = frame_from_state(frame_to_state(self.frame))
+        result._frame = _copy_frame(self._frame)
         result._container = None
         return result
 
@@ -176,13 +186,15 @@ class PointData(AkWrapper, metaclass=DataMeta):
         warn_deprecated(f"{cls.__name__}._dbkey_activity_", f"{cls.__name__}.activity")
         return cls._attr_map_["activity"]
 
+    id = id_property("points")
+
     @property
     def has_id(self) -> bool:
         """
-        Returns `True` if the points are equipped with IDs, `False` if
-        they are not.
+        Returns `True` if the points have global ids: they are in a mesh, or were
+        given.
         """
-        return self._store.has_value("id", True)
+        return self._store.has_value("id", True) or self._computed_id_() is not None
 
     @property
     def has_x(self) -> bool:
@@ -218,12 +230,13 @@ class PointData(AkWrapper, metaclass=DataMeta):
     @property
     def frame(self) -> FrameLike:
         """
-        Returns the frame of the underlying pointcloud.
+        Returns the frame of the points, as a new frame object: orienting it doesn't
+        change the points. The frame is fixed after construction.
         """
         result = None
 
         if isinstance(self._frame, FrameLike):
-            result = self._frame
+            result = _copy_frame(self._frame)
 
         if result is None:
             dim = self.x.shape[-1]
@@ -315,7 +328,7 @@ class PointData(AkWrapper, metaclass=DataMeta):
         total = np.zeros(len(self), dtype=float)
         for cd, values in blocks:
             topo = cd.connectivity
-            w = np.broadcast_to(cd.volumes()[:, None], topo.shape)
+            w = np.broadcast_to(cd._weight_volumes_()[:, None], topo.shape)
             np.add.at(total, topo, w)
             w = w.reshape(topo.shape + (1,) * (values.ndim - 2))
             np.add.at(res, topo, w * values)

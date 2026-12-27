@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from typing import Any, ClassVar
 
 import awkward as ak
+import numpy as np
 from numpy import ndarray
 
 from .._deprecation import caller_stacklevel, warn_change, warn_deprecated
@@ -66,7 +67,9 @@ class FieldHolder(metaclass=DataMeta):
 
     def _new_store(self) -> FieldStore:
         cls = type(self)
-        return FieldStore(self._field_host, cls.Schema.fields(), primary=cls._primary_)
+        store = FieldStore(self._field_host, cls.Schema.fields(), primary=cls._primary_)
+        store.on_change = self._fields_changed_
+        return store
 
     def _field_host(self) -> FieldHost:
         """What the values of the fields are validated against."""
@@ -241,7 +244,9 @@ class FieldHolder(metaclass=DataMeta):
     # copying and pickling
 
     def __getstate__(self) -> dict:
-        return self.__dict__.copy()
+        state = self.__dict__.copy()
+        state.pop("_id_owner_", None)  # a weak reference, set again by the owner
+        return state
 
     def __setstate__(self, state: dict) -> None:
         state = dict(state)
@@ -254,6 +259,10 @@ class FieldHolder(metaclass=DataMeta):
             if record is not None:
                 self._legacy_load(record)
         store._host = self._field_host
+        store.on_change = self._fields_changed_
+        if not state.get("_id_set_") and store.has_value("id", True):
+            # ids stored by the mesh before 3.8, they are computed now
+            store.remove("id", True)
 
     def __deepcopy__(self, memo: dict) -> "FieldHolder":
         return deepcopy_from_state(self, memo)
@@ -261,7 +270,8 @@ class FieldHolder(metaclass=DataMeta):
     def __copy__(self) -> "FieldHolder":
         result = type(self).__new__(type(self))
         result.__dict__.update(self.__dict__)
-        result.__dict__["_store"] = self._store.copy(result._field_host)
+        result.__dict__["_store"] = store = self._store.copy(result._field_host)
+        store.on_change = result._fields_changed_
         result.__dict__["_ragged_"] = dict(self._ragged_)
         return result
 
@@ -355,6 +365,8 @@ class FieldHolder(metaclass=DataMeta):
         if primary in core:
             core.remove(primary)
             core.insert(0, primary)
+        if "id" not in core and "id" in cls.Schema._fields and self.has_id:
+            core.append("id")  # computed
         names = [rename("core", name) for name in core]
         if self._frames_ is not None:
             i = 1 if primary in core else 0
@@ -440,6 +452,8 @@ class FieldHolder(metaclass=DataMeta):
         self.__dict__["_frames_"] = None
         self.__dict__["_ragged_"] = {}
         columns = dict(columns)
+        # the ids are computed from the place of the block in a mesh
+        columns.pop("id", None)
         primary = type(self)._primary_
         if primary in columns:
             self._export_write(primary, columns.pop(primary))
@@ -502,6 +516,8 @@ class FieldHolder(metaclass=DataMeta):
 
     def _has_target(self, target: tuple[str, str]) -> bool:
         kind, name = target
+        if target == ("core", "id"):
+            return self.has_id
         if kind == "frames":
             return self._frames_ is not None
         if kind == "data" and name in self._ragged_:
@@ -510,8 +526,10 @@ class FieldHolder(metaclass=DataMeta):
 
     def _read_target(self, target: tuple[str, str]) -> ndarray:
         kind, name = target
+        if target == ("core", "id"):
+            return self.id
         if kind == "frames":
-            return self._frames_
+            return self._frames_.expand()
         if kind == "data" and name in self._ragged_:
             return self._ragged_[name]
         return self._store.read(name, kind == "core")
@@ -526,7 +544,9 @@ class FieldHolder(metaclass=DataMeta):
             self._ragged_.pop(name, None)
         value = legacy_value(value)
         if kind == "frames":
-            self.frames = value
+            self._set_frames_(value)
+        elif target == ("core", "id"):
+            self.id = value
         elif kind == "core":
             self._store.write(name, value, core=True)
         else:
@@ -593,7 +613,13 @@ class FieldHolder(metaclass=DataMeta):
         Returns the fields of some items, by their names in the exports, as the `db`
         of a new holder.
         """
-        return {k: self._export_read(k)[indices] for k in self._export_names()}
+        result = {}
+        for name in self._export_names():
+            if self._export_target(name)[0] == "frames":
+                result[name] = self._frames_.take(indices)
+            else:
+                result[name] = self._export_read(name)[indices]
+        return result
 
     def _write_any(self, key: str, value: Any) -> None:
         """Writes a field given by an internal, a public or a plain name."""
@@ -629,6 +655,9 @@ class FieldHolder(metaclass=DataMeta):
         self.__dict__["_frames_"] = None
         self.__dict__["_ragged_"] = {}
         cls = type(self)
+        # the ids are computed from the place of the block in a mesh
+        columns.pop(cls._internal_name("core", "id"), None)
+        columns.pop("id", None)
         primary = cls._primary_
         first = None if primary is None else cls._internal_name("core", primary)
         if first in columns:
@@ -636,4 +665,69 @@ class FieldHolder(metaclass=DataMeta):
         for key, value in columns.items():
             self._legacy_write(key, value)
 
-    _frames_: ndarray | None = None
+    # --------------------------------------------------------------------------------
+    # ids
+
+    def _fields_changed_(self) -> None:
+        """Drops the results the mesh cached from the fields."""
+        owner = self.__dict__.get("_id_owner_")
+        if owner is not None and owner() is not None:  # the data of a two-layer cell
+            owner()._fields_changed_()
+        container = self.__dict__.get("_container")
+        if container is not None:
+            container._clear_cache_()
+
+    def _computed_id_(self) -> ndarray | None:
+        """
+        The global ids of the items, the offset of the block in its mesh plus the
+        local indices, or None outside of a mesh.
+        """
+        owner = self.__dict__.get("_id_owner_")
+        if owner is not None and owner() is not None:  # the data of a two-layer cell
+            return owner()._computed_id_()
+        container = self.__dict__.get("_container")
+        if container is None:
+            return None
+        offset = container._id_offset_(self)
+        if offset is None:
+            return None
+        return np.arange(offset, offset + len(self))
+
+    def _set_id_(self, value: Any) -> None:
+        """Stores ids given by the user, which take the place of computed ones."""
+        self.core.set("id", value)
+        self.__dict__["_id_set_"] = True
+
+    # the frames of cell data, a `FrameStorage`
+    _frames_: Any = None
+
+
+def id_property(items: str) -> property:
+    """
+    Returns the property `id` of point or cell data: the global ids of the `items`,
+    computed from the place of the block in its mesh.
+    """
+
+    def fget(self) -> ndarray | None:
+        if self._store.has_value("id", True):
+            return self.core.get("id")
+        return self._computed_id_()
+
+    def fset(self, value: Any) -> None:
+        cls = type(self).__name__
+        warn_change(
+            f"Setting `{cls}.id` is deprecated; it is removed in 4.0, where the ids "
+            f"are computed from the place of the block in its mesh. Keep a numbering "
+            f"of your own in a user field, `data[...]`",
+            DeprecationWarning,
+            stacklevel=caller_stacklevel(),
+        )
+        self._set_id_(value)
+
+    doc = (
+        f"The global ids of the {items}: the number of {items} of the blocks before "
+        "this one in the mesh, in tree order, plus the local indices. They are "
+        "computed when read, and cached while the mesh is locked, so moving a block "
+        "in the tree changes no stored data. None outside of a mesh."
+    )
+    return property(fget, fset, doc=doc)

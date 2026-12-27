@@ -24,7 +24,7 @@ from scipy.sparse import spmatrix, csr_matrix as csr_scipy, diags as scipy_diags
 import awkward as ak
 from meshio import Mesh as MeshioMesh
 
-from sigmaepsilon.deepdict import DeepDict
+from sigmaepsilon.deepdict import DeepDict, Key
 from sigmaepsilon.core.warning import SigmaEpsilonPerformanceWarning
 from sigmaepsilon.math.linalg.sparse import csr_matrix, JaggedArray
 from sigmaepsilon.math.linalg import Vector, ReferenceFrame as FrameLike
@@ -39,11 +39,16 @@ from ..typing import (
 )
 
 from .._deprecation import (
+    called_by_package,
+    warn_removed_plotting,
     DeprecatedClassAttribute,
+    caller_stacklevel,
     renamed_keyword,
+    warn_change,
     warn_deprecated,
 )
 from ._state import deepcopy_from_state
+from .cascade import cascade, jagged_rows
 from .pointdata import PointData
 from .registry import containers
 from .celldata import CellData
@@ -120,6 +125,16 @@ def _concatenate(arrays: list[ak.Array]) -> ak.Array:
     return ak.concatenate(filled)
 
 
+def _warn_rotation(name: str) -> None:
+    warn_change(
+        f"`PolyData.{name}` is deprecated; it is removed in 4.0. It turns the points "
+        "and the frames of the cells, but no data given in them. Rotate the coordinates "
+        "before building the mesh, for example with `PointCloud(x).rotate(...)`",
+        DeprecationWarning,
+        stacklevel=caller_stacklevel(),
+    )
+
+
 class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
     """
     A class to handle complex polygonal meshes.
@@ -159,9 +174,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
     >>> coords, topo = grid(size=size, shape=shape, eshape='H27')
     >>> frame = StandardFrame(dim=3)
     >>> mesh = PolyData(pointdata=PointData(x=coords, frame=frame))
-    >>> mesh['A']['Part1'] = PolyData(celldata=H27(topology=topo[:10], frames=frame))
-    >>> mesh['A']['Part2'] = PolyData(celldata=H27(topology=topo[10:-10], frames=frame))
-    >>> mesh['A']['Part3'] = PolyData(celldata=H27(topology=topo[-10:], frames=frame))
+    >>> mesh['A', 'Part1'] = PolyData(celldata=H27(topology=topo[:10], frames=frame))
+    >>> mesh['A', 'Part2'] = PolyData(celldata=H27(topology=topo[10:-10], frames=frame))
+    >>> mesh['A', 'Part3'] = PolyData(celldata=H27(topology=topo[-10:], frames=frame))
     >>> mesh.plot()  # doctest: +SKIP
 
     Load a mesh from a PyVista object:
@@ -228,6 +243,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._reset_point_data()
         self._reset_cell_data()
         self._parent = None
+        # `DeepDict.__init__` comes later, but the ids can be read before it,
+        # e.g. by `isinstance` against a protocol on Python 3.10
+        self._locked = None
         self._config = None
         self._cid2bid = None  # maps cell indices to block indices
         self._bid2b = None  # maps block indices to block addresses
@@ -235,8 +253,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._celldata = None
         self._init_config_()
 
-        self._point_index_manager = IndexManager()
-        self._cell_index_manager = IndexManager()
+        self._cache_ = {}  # results computed while the mesh is locked
 
         for data in (pointdata, celldata):
             if isinstance(data, PointData):
@@ -244,15 +261,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             elif isinstance(data, CellData):
                 self.celldata = data
 
-        if self.pointdata is not None:
-            N = len(self.pointdata)
-            self.pointdata.id = self.root.pim.generate_np(N)
-
         if self.celldata is not None:
-            N = len(self.celldata)
-            self.celldata.id = self.root.cim.generate_np(N)
             self.celldata.pointdata = self.pointdata
 
+        for key, value in dict(*args, **kwargs).items():
+            _warn_if_not_a_block(key, value)
         super().__init__(*args, **kwargs)
 
         if self.celldata is not None:
@@ -265,21 +278,12 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         attributes = self.__dict__.copy()
         attributes["_cid2bid"] = None
         attributes["_bid2b"] = None
-
-        ids = None
-        if self.is_root():
-            cds = (b.celldata for b in self.cellblocks(inclusive=True))
-            pds = (b.pointdata for b in self.pointblocks(inclusive=True))
-            ids = {
-                "cells": [cd.id if cd.has_id else None for cd in cds],
-                "points": [pd.id if pd.has_id else None for pd in pds],
-            }
+        attributes["_cache_"] = {}
 
         return {
             "attributes": attributes,
             "name": self._name,
             "items": list(self.items()),
-            "ids": ids,
         }
 
     def __setstate__(self, state: dict) -> None:
@@ -288,6 +292,10 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._locked = None
         self._name = state["name"]
         self.__dict__.update(state["attributes"])
+        # index managers of 3.7, the ids are computed since 3.8
+        self.__dict__.pop("_point_index_manager", None)
+        self.__dict__.pop("_cell_index_manager", None)
+        self._cache_ = {}
 
         if self.pointdata is not None:
             self.pointdata.container = self
@@ -302,26 +310,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             if isinstance(value, DeepDict):
                 value._parent = self
                 value._key = key
-            if isinstance(value, PolyData):
-                value._point_index_manager = None
-                value._cell_index_manager = None
-
-        ids = state["ids"]
-
-        if ids is None:
-            # The block was part of a mesh. If it was copied together with its
-            # parent, the root overwrites these indices with the original ones,
-            # otherwise the block is the root of a new mesh.
-            self._point_index_manager = IndexManager()
-            self._cell_index_manager = IndexManager()
-            self._generate_ids()
-        else:
-            for b, inds in zip(self.cellblocks(inclusive=True), ids["cells"]):
-                if inds is not None:
-                    b.celldata.id = inds
-            for b, inds in zip(self.pointblocks(inclusive=True), ids["points"]):
-                if inds is not None:
-                    b.pointdata.id = inds
 
     def __reduce__(self) -> tuple:
         # The items are part of the state. The implementation of `DeepDict` returns
@@ -388,7 +376,23 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         return deepcopy(self)
 
     def __getitem__(self: PolyDataT, key) -> PolyDataT:
+        if not self.locked and not isinstance(key, (list, tuple)):
+            plain = key.wrapped if isinstance(key, Key) else key
+            if isinstance(plain, Hashable) and not dict.__contains__(self, plain):
+                warn_change(
+                    f"Reading the missing key {plain!r} of a PolyData creates a "
+                    "block; from 4.0 on it raises a KeyError. Create nested blocks "
+                    'with a tuple key, e.g. `mesh["A", "Part1"] = PolyData(...)`',
+                    FutureWarning,
+                    stacklevel=caller_stacklevel(),
+                )
         return super().__getitem__(key)
+
+    def __setitem__(self, key, value) -> NoneType:
+        if not isinstance(key, (list, tuple)) and not called_by_package():
+            # copies made by the package set the items again, they don't warn
+            _warn_if_not_a_block(key.wrapped if isinstance(key, Key) else key, value)
+        super().__setitem__(key, value)
 
     @property
     def pointdata(self) -> PointDataT:
@@ -407,6 +411,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._pointdata = pd
         if isinstance(pd, PointData):
             self._pointdata.container = self
+        self._clear_cache_()
 
     @property
     def pd(self) -> PointDataT:
@@ -433,6 +438,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._celldata = cd
         if isinstance(cd, CellData):
             self._celldata.container = self
+        self._clear_cache_()
 
     @property
     def cd(self) -> CellDataT:
@@ -459,6 +465,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             searches, like finding a block containing cells based on their
             indices.
         """
+        self._cache_ = {}
         if create_mappers and self._cid2bid is None:
             bid2b, cid2bid = self._create_mappers_()
             self._cid2bid = cid2bid  # maps cell indices to block indices
@@ -478,6 +485,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._locked = False
         self._cid2bid = None  # maps cell indices to block indices
         self._bid2b = None  # maps block indices to block addresses
+        self._cache_ = {}
         super().unlock()
         return self
 
@@ -519,7 +527,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         cids = []  # cell indices
         bids = []  # block infices of cells
         for bid, b in enumerate(self.cellblocks(inclusive=True)):
-            b.id = bid
             bid2b[bid] = b
             cids.append(b.celldata.id)
             bids.append(np.full(len(b.celldata), bid))
@@ -770,12 +777,84 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self.config[key]["show_edges"] = True
 
     @property
-    def pim(self) -> IndexManager:
-        return self._point_index_manager
+    def pim(self) -> IndexManager | NoneType:
+        """
+        Deprecated. The ids of the points are computed from the blocks since 3.8; it
+        returns an index manager that hands out the ids after the last point of the
+        mesh, on the root only.
+        """
+        warn_deprecated("PolyData.pim", "PolyData.pointdata.id")
+        if not self.is_root():
+            return None
+        n = sum(len(b.pointdata) for b in self.pointblocks(inclusive=True))
+        return IndexManager(start=n)
 
     @property
-    def cim(self) -> IndexManager:
-        return self._cell_index_manager
+    def cim(self) -> IndexManager | NoneType:
+        """
+        Deprecated. The ids of the cells are computed from the blocks since 3.8; it
+        returns an index manager that hands out the ids after the last cell of the
+        mesh, on the root only.
+        """
+        warn_deprecated("PolyData.cim", "PolyData.id")
+        if not self.is_root():
+            return None
+        return IndexManager(start=self.number_of_cells())
+
+    def _clear_cache_(self) -> NoneType:
+        """Drops the results cached on the root, after the data of a block changed."""
+        if "_cache_" not in self.__dict__:
+            return  # still being created
+        root = self.root
+        if "_cache_" in root.__dict__:
+            root.__dict__["_cache_"] = {}
+
+    def _cached(self, key: Hashable, compute: Callable[[], Any]) -> Any:
+        """
+        Returns `compute()`, cached on the root while the mesh is locked.
+        """
+        root = self.root
+        if not root.locked:
+            return compute()
+        cache = root.__dict__.setdefault("_cache_", {})
+        if key not in cache:
+            cache[key] = compute()
+        return cache[key]
+
+    def _offsets_(self, items: str) -> dict[int, int]:
+        """
+        The offsets of the ids of the blocks of the mesh, by the `id()` of the
+        blocks: the number of points or cells of the blocks before them, in tree
+        order.
+        """
+
+        def compute() -> dict[int, int]:
+            root = self.root
+            if items == "cells":
+                blocks = ((b, b.celldata) for b in root.cellblocks(inclusive=True))
+            else:
+                blocks = ((b, b.pointdata) for b in root.pointblocks(inclusive=True))
+            offsets, n = {}, 0
+            for block, data in blocks:
+                offsets[id(block)] = n
+                n += len(data)
+            return offsets
+
+        return self._cached(("offsets", items), compute)
+
+    def _id_offset_(self, data: PointData | CellData) -> int | NoneType:
+        """
+        The offset of the ids of the point or cell data of this block. Cell data
+        that has this block as its container, such as a view of the cells that a
+        package makes, has the ids of the cells of the block.
+        """
+        if data is self.pointdata:
+            return self._offsets_("points").get(id(self))
+        if data is self.celldata or getattr(data, "_cell_data_", False):
+            if self.celldata is None or len(data) != len(self.celldata):
+                return None
+            return self._offsets_("cells").get(id(self))
+        return None
 
     @property
     def parent(self: PolyDataT) -> PolyDataT:
@@ -1042,17 +1121,17 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         if isinstance(default_point_fields, dict):
             dpf.update(default_point_fields)
 
-        pim = IndexManager()
         pointtype = self.pointdata_class
         pointblocks = list(self.pointblocks(inclusive=True, deep=True))
         m = map(lambda pb: pb.pointdata.fields, pointblocks)
-        fields = set(np.concatenate(list(m)))
+        fields = set(np.concatenate(list(m))) - {"id"}
         frame = self.frame
+
+        # the global ids of the points of every source, before they are merged
+        point_ids = {id(pb): pb.pointdata.id for pb in pointblocks}
 
         data = {f: [] for f in fields}
         for pb in pointblocks:
-            id = pim.generate_np(len(pb.pointdata))
-            pb.pointdata.id = id
             pb.pointdata.x = PointCloud(pb.pointdata.x, frame=pb.frame).show(frame)
             for f in fields:
                 if f in pb.pointdata.fields:
@@ -1074,23 +1153,20 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         if isinstance(default_cell_fields, dict):
             dcf.update(default_cell_fields)
 
-        cim = IndexManager()
         cellblocks = list(self.cellblocks(inclusive=True, deep=True))
         m = map(lambda pb: pb.celldata.fields, cellblocks)
-        fields = set(np.concatenate(list(m)))
-        for cb in cellblocks:
-            id = cb.source().pointdata.id
-            cb.rewire(deep=False, imap=id)
-            cb.celldata.id = atleast1d(cim.generate_np(len(cb.celldata)))
+        fields = set(np.concatenate(list(m))) - {"id"}
+        sources = [id(cb.source()) for cb in cellblocks]
+        for cb, source in zip(cellblocks, sources):
+            if "frames" in fields and not cb.celldata.has_frames:
+                # the frames the cell type computes, before the topology is rewired
+                cb.celldata._frame_storage_()
+            cb.rewire(deep=False, imap=point_ids[source])
             for f in fields:
                 if f not in cb.celldata.fields:
                     fill = _fill_value(type(cb.celldata), f, dcf)
                     cb.celldata._export_write(f, np.full(len(cb.celldata), fill))
             cb.celldata.pointdata = None
-
-        # the ids were generated by these
-        self._point_index_manager = pim
-        self._cell_index_manager = cim
 
         # free resources
         for pb in self.pointblocks(inclusive=False, deep=True):
@@ -1268,44 +1344,227 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             _, indices = np.unique(triangles, axis=0, return_index=True)
             triangles = triangles[indices]
 
+        # the frames are in the ambient frame, the points in the frame of the source
         frames = frames_of_surfaces(coords, triangles)
 
         pointtype = self.pointdata_class
-        pd = pointtype(x=coords, frame=frame)
+        pd = pointtype(x=source.points().show(frame), frame=frame)
         cd = Triangle(topology=triangles, pointdata=pd, frames=frames)
 
         return mesh_class(pd, cd)
 
-    def topology(self, *args, return_inds: bool = False, **kwargs) -> TopologyArray:
+    @cascade(reduce="topology")
+    def _shifted_topology_(self, shift: int) -> ndarray:
+        cells = self.celldata
+        return cells.connectivity + (self._point_offset_() - shift)
+
+    def _point_offset_(self) -> int:
+        """The offset of the point ids of the source of the cells of this block."""
+        source = self.source()
+        if source is None:
+            return 0
+        return self._offsets_("points").get(id(source), 0)
+
+    def _local_topology_(self, **filters) -> TopologyArray:
         """
-        Returns the topology.
+        The topology of the cells of the subtree in the indices of the rows of
+        `self.coords()`, the points of the subtree.
+        """
+        first = next(iter(self.pointblocks(inclusive=True)), None)
+        shift = 0 if first is None else self._offsets_("points").get(id(first), 0)
+        # pylint: disable=unexpected-keyword-arg  # the keywords of @cascade
+        return self._shifted_topology_(shift, **filters)
+
+    def topology(
+        self,
+        *,
+        return_inds: bool = False,
+        blocktype: Any = None,
+        deep: bool = True,
+    ) -> TopologyArray:
+        """
+        Returns the topology of the cells of the subtree, in global point ids.
+
+        The stored topology of a block holds indices into the points of its source.
+        The global ids add the offset of the source, the number of points of the
+        blocks before it, so the result indexes ``self.root.coords()`` also when the
+        subtree spans several point clouds. The rows follow the cells in tree order,
+        the order of :attr:`id`.
 
         Parameters
         ----------
         return_inds: bool, Optional
-            Returns the indices of the points. Default is False.
+            Returns the ids of the cells too. Default is False.
+        blocktype: Any, Optional
+            Only the blocks of this type, see :func:`cellblocks`. Default is None.
+        deep: bool, Optional
+            Whether to go below the children of the block, see :func:`cellblocks`.
+            Default is True.
 
         Returns
         -------
         :class:`~sigmaepsilon.mesh.topoarray.TopologyArray`
+            A `JaggedArray`, even if every cell has the same number of nodes;
+            `to_numpy()` converts a regular one.
         """
-        blocks = list(self.cellblocks(*args, inclusive=True, **kwargs))
-        topo = list(map(lambda i: i.celldata.topology(), blocks))
-        topo = np.vstack(topo)
-
+        filters = dict(blocktype=blocktype, deep=deep)
+        # pylint: disable=unexpected-keyword-arg  # the keywords of @cascade
+        topo = self._shifted_topology_(0, **filters)
         if return_inds:
-            inds = list(map(lambda i: i.celldata.id, blocks))
-            return topo, np.concatenate(inds)
-        else:
-            return topo
+            return topo, self._cell_ids_(**filters)
+        return topo
+
+    @cascade(reduce="concat")
+    def _cell_ids_(self) -> ndarray:
+        return self.celldata.id
+
+    @property
+    def id(self) -> ndarray:
+        """
+        The global ids of the cells of the subtree, in tree order: depth first, in
+        the order of insertion. A block without cells of its own has the ids of
+        the cells below it.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PolyData, PointData
+        >>> from sigmaepsilon.mesh.cells import L2
+        >>> x = np.array([[0.0, 0, 0], [1, 0, 0], [2, 0, 0]])
+        >>> mesh = PolyData(PointData(x=x))
+        >>> mesh["A"] = PolyData(L2(topology=np.array([[0, 1]]), A=1.0))
+        >>> mesh["B"] = PolyData(L2(topology=np.array([[1, 2], [0, 2]]), A=1.0))
+        >>> mesh.id.tolist(), mesh["B"].id.tolist()
+        ([0, 1, 2], [1, 2])
+        """
+        return self._cell_ids_().astype(np.int64, copy=False)
 
     def cell_ids(self) -> ndarray:
         """
         Returns the ids of the cells along the walk.
+
+        .. deprecated:: 3.8
+            Use :attr:`id`.
         """
-        blocks = self.cellblocks(inclusive=True)
-        m = map(lambda b: b.celldata.id, blocks)
-        return np.concatenate(list(m))
+        warn_deprecated("PolyData.cell_ids()", "PolyData.id")
+        return self.id
+
+    @cascade(reduce="concat")
+    def _celltypes_(self) -> ndarray:
+        return np.full(len(self.celldata), self.celldata.label)
+
+    def celltypes(self, *, blocktype: Any = None, deep: bool = True) -> ndarray:
+        """
+        Returns the label of the cell type of each cell of the subtree, in tree
+        order, so that a result over blocks of several cell types can be split by
+        type.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PolyData, PointData
+        >>> from sigmaepsilon.mesh.cells import L2, T3
+        >>> x = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0]])
+        >>> mesh = PolyData(PointData(x=x))
+        >>> mesh["Lines"] = PolyData(L2(topology=np.array([[0, 1]]), A=1.0))
+        >>> mesh["Faces"] = PolyData(T3(topology=np.array([[0, 1, 2]]), t=1.0))
+        >>> mesh.celltypes().tolist()
+        ['L2', 'T3']
+        """
+        # pylint: disable=unexpected-keyword-arg  # the keywords of @cascade
+        result = self._celltypes_(blocktype=blocktype, deep=deep)
+        return result.astype(str, copy=False)
+
+    def cell_field(
+        self,
+        name: str,
+        *,
+        missing: str = "raise",
+        fill_value: Any = None,
+        blocktype: Any = None,
+        deep: bool = True,
+    ) -> ndarray | JaggedArray:
+        """
+        Returns a field of the cells of the subtree, one row per cell in tree order.
+
+        The field is a core field or a user field of the cell data of the blocks;
+        the blocks that have it must agree on its spec (kind, location, dtype and
+        shape of the components).
+
+        Parameters
+        ----------
+        name: str
+            The name of the field.
+        missing: str, Optional
+            What to do with the blocks without the field: ``"raise"`` raises a
+            `KeyError` naming the first of them, ``"fill"`` gives their cells
+            `fill_value`. Default is ``"raise"``.
+        fill_value: Any, Optional
+            The value of the cells of the blocks without the field. The default
+            is the default of the spec of the field, or `NaN` for floats. It must
+            cast to the dtype of the field, so an integer field needs one.
+            Default is None.
+        blocktype, deep: Optional
+            The filters of :func:`cellblocks`.
+
+        Returns
+        -------
+        numpy.ndarray or JaggedArray
+            A `JaggedArray` if the rows have a different shape in some blocks,
+            such as a field with a value for each node over blocks of different
+            cell types.
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PolyData, PointData
+        >>> from sigmaepsilon.mesh.cells import L2
+        >>> x = np.array([[0.0, 0, 0], [1, 0, 0], [2, 0, 0]])
+        >>> mesh = PolyData(PointData(x=x))
+        >>> mesh["A"] = PolyData(L2(topology=np.array([[0, 1]]), A=1.0))
+        >>> mesh["B"] = PolyData(L2(topology=np.array([[1, 2]]), A=1.0))
+        >>> mesh["A"].celldata["load"] = np.array([2.0])
+        >>> mesh.cell_field("load", missing="fill").tolist()
+        [2.0, nan]
+        """
+        if missing not in ("raise", "fill"):
+            raise ValueError(f"'missing' must be 'raise' or 'fill', got {missing!r}")
+        if name == "id":
+            # pylint: disable=unexpected-keyword-arg  # the keywords of @cascade
+            return self._cell_ids_(blocktype=blocktype, deep=deep)
+        blocks = list(self.cellblocks(inclusive=True, blocktype=blocktype, deep=deep))
+        values, spec, reference = [], None, None
+        for block in blocks:
+            cells = block.celldata
+            for view in (cells.core, cells.data):
+                if name in view:
+                    break
+            else:
+                if missing == "raise":
+                    raise KeyError(
+                        f"block {_block_name(block)}: the cells have no field {name!r}"
+                    )
+                values.append(None)
+                continue
+            block_spec = view.spec(name)
+            if spec is None:
+                spec, reference = block_spec, block
+            elif _spec_key(block_spec) != _spec_key(spec):
+                raise ValueError(
+                    f"the field {name!r} of block {_block_name(block)} doesn't agree "
+                    f"with the one of block {_block_name(reference)}: "
+                    f"{block_spec} and {spec}"
+                )
+            values.append(np.asarray(view[name]))
+        if spec is None:
+            raise KeyError(f"no block of the subtree has a cell field {name!r}")
+        row = next(v for v in values if v is not None).shape[1:]
+        for i, (block, value) in enumerate(zip(blocks, values)):
+            if value is None:
+                values[i] = _filled_rows(block.celldata, spec, row, fill_value, name)
+        if len(set(v.shape[1:] for v in values)) == 1:
+            return np.concatenate(values)
+        return jagged_rows(values)
 
     def cell_indices(self) -> ndarray:  # pragma: no cover
         """
@@ -1313,10 +1572,10 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         """
         warnings.warn(
             "The method 'cell_indices' is deprecated and will be removed in a future version. "
-            "Use 'cell_ids' instead.",
+            "Use 'id' instead.",
             DeprecationWarning,
         )
-        return self.cell_ids()
+        return self.id
 
     def detach(self: PolyDataT, nummrg: bool = False) -> PolyDataT:
         """
@@ -1328,7 +1587,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             If True, merges node numbering. Default is False.
         """
         s: PolyData = self.source()
-        polydata = PolyData(s.pointdata, frame=s.frame)
+        polydata = PolyData(s.pointdata)
         l0 = len(self.address)
 
         if self.celldata is not None:
@@ -1360,10 +1619,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         inds = np.unique(topo)
         pointtype = self.pointdata_class
         self.pointdata = pointtype(db=self.pointdata._take(inds))
-        imap = inds_to_invmap_as_dict(self.pointdata.id)
+        imap = inds_to_invmap_as_dict(inds)
         [cb.rewire(imap=imap) for cb in self.cellblocks(inclusive=True)]
-        self._point_index_manager = IndexManager()
-        self.pointdata.id = atleast1d(self.pim.generate_np(len(self.pointdata)))
         return self
 
     def move(
@@ -1410,6 +1667,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         Rotates and returns the object. Positional and keyword arguments
         not listed here are forwarded to :class:`sigmaepsilon.math.linalg.frame.ReferenceFrame`
 
+        .. deprecated:: 3.8
+            Removed in 4.0. It turns the points and the frames of the cells, but no
+            data given in them. Rotate the coordinates before building the mesh,
+            for example with :meth:`~sigmaepsilon.mesh.space.PointCloud.rotate`.
+
         Parameters
         ----------
         *args
@@ -1427,10 +1689,14 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         >>> from sigmaepsilon.mesh.downloads import download_bunny
         >>> import numpy as np
         >>> bunny = download_bunny(tetra=False, read=True)
-        >>> bunny.rotate("Space", [0, 0, np.pi/2], "xyz")
+        >>> import warnings
+        >>> with warnings.catch_warnings():
+        ...     warnings.simplefilter("ignore", DeprecationWarning)
+        ...     bunny.rotate("Space", [0, 0, np.pi/2], "xyz")
         PolyData({5: PolyData({})})
 
         """
+        _warn_rotation("rotate")
         subject = self if inplace else self.deepcopy()
 
         if subject.is_source():
@@ -1450,6 +1716,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         Like rotate, but rotation happens around centroidal axes. Positional and keyword
         arguments not listed here are forwarded to :class:`sigmaepsilon.math.linalg.frame.ReferenceFrame`
 
+        .. deprecated:: 3.8
+            Removed in 4.0, like :meth:`rotate`.
+
         Parameters
         ----------
         *args
@@ -1467,10 +1736,14 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         >>> from sigmaepsilon.mesh.downloads import download_bunny
         >>> import numpy as np
         >>> bunny = download_bunny(tetra=False, read=True)
-        >>> bunny.spin("Space", [0, 0, np.pi/2], "xyz")
+        >>> import warnings
+        >>> with warnings.catch_warnings():
+        ...     warnings.simplefilter("ignore", DeprecationWarning)
+        ...     bunny.spin("Space", [0, 0, np.pi/2], "xyz")
         PolyData({5: PolyData({})})
 
         """
+        _warn_rotation("spin")
         subject = self if inplace else self.deepcopy()
 
         if subject.is_source():
@@ -1502,7 +1775,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         --------
         :func:`cells_at_nodes`
         """
-        topo = self.topology()
+        topo = self._local_topology_()
 
         if isinstance(topo, TopologyArray):
             if topo.is_jagged():
@@ -1547,8 +1820,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             it as `True`. Default is `False`.
         """
         # FIXME This doesn't work with Awkward arrays.
-        # topo = self.topology(jagged=True).to_array()
-        topo = self.topology(jagged=True).to_numpy()
+        topo = self._local_topology_().to_numpy()
 
         if isinstance(topo, ak.Array):
             topo = ak.values_astype(topo, "int64")
@@ -1593,18 +1865,24 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         adj_csr.eliminate_zeros()
         return adj_csr
 
+    @cascade(reduce="count")
     def number_of_cells(self) -> int:
-        """Returns the number of cells in the mesh."""
-        blocks = self.cellblocks(inclusive=True)
-        return np.sum(list(map(lambda i: len(i.celldata), blocks)))
+        """Returns the number of cells of the subtree."""
+        return len(self.celldata)
 
     def number_of_points(self) -> int:
         """Returns the number of points in the mesh."""
         return len(self.source().pointdata)
 
-    def cells_coords(self) -> ndarray:
-        """Returns the coordinates of the cells in explicit format."""
-        return cells_coords(self.source().coords(), self.topology().to_numpy())
+    @cascade(reduce="ragged")
+    def cells_coords(self) -> ndarray | JaggedArray:
+        """
+        Returns the coordinates of the nodes of the cells of the subtree, in the
+        frame of the root, with shape `(nE, nNE, nD)`. Over blocks with a different
+        number of nodes per cell, it is a `JaggedArray` of type `nE * var * nD`.
+        """
+        coords = self.source().coords()
+        return cells_coords(coords, self.celldata.connectivity)
 
     def center(self, target: FrameLike | NoneType = None) -> ndarray:
         """
@@ -1627,35 +1905,39 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             dtype=centers.dtype,
         )
 
-    def centers(self, target: FrameLike | NoneType = None) -> ndarray:
+    @cascade(reduce="concat")
+    def _centers_(self) -> ndarray:
+        return cell_centers_bulk(self.source().coords(), self.celldata.connectivity)
+
+    def centers(
+        self,
+        target: FrameLike | NoneType = None,
+        *,
+        blocktype: Any = None,
+        deep: bool = True,
+    ) -> ndarray:
         """
-        Returns the centers of the cells.
+        Returns the centers of the cells of the subtree, one row per cell in tree
+        order.
 
         Parameters
         ----------
         target: :class:`~sigmaepsilon.math.linalg.FrameLike`, Optional
             The target frame in which the returned coordinates are to be understood.
-            A `None` value means the frame the mesh is embedded in. Default is None.
+            A `None` value means the frame of the root. Default is None.
+        blocktype, deep: Optional
+            The filters of :func:`cellblocks`.
 
         Returns
         -------
         numpy.ndarray
             A 2 dimensional float array.
         """
-        source = self.source()
-        coords = source.coords()
-        blocks = self.cellblocks(inclusive=True)
-
-        def foo(b: PolyData[PointData, CellData]):
-            t = b.celldata.topology().to_numpy()
-            return cell_centers_bulk(coords, t)
-
-        centers = np.vstack(list(map(foo, blocks)))
-
+        # pylint: disable=unexpected-keyword-arg  # the keywords of @cascade
+        centers = self._centers_(blocktype=blocktype, deep=deep)
         if target:
-            pc = PointCloud(centers, frame=source.frame)
+            pc = PointCloud(centers, frame=self.root.frame)
             centers = pc.show(target)
-
         return centers
 
     def centralize(
@@ -1727,40 +2009,50 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         knn_options = {} if knn_options is None else knn_options
         return KNN(c, c, k=k, **knn_options)
 
-    def areas(self, *args, **kwargs) -> ndarray:
+    @cascade(reduce="concat")
+    def lengths(self) -> ndarray:
         """
-        Returns the areas of the cells in the mesh as the walk progresses
-        through the mesh.
-
-        To know which value belongs to which cell, you can use the `cell_ids`
-        method.
+        Returns the lengths of the cells of the subtree, one row per cell in tree
+        order, `NaN` for the cells that are not 1d.
         """
-        blocks = self.cellblocks(*args, inclusive=True, **kwargs)
-        blocks2d = filter(
-            lambda b: b.celltype.Geometry.number_of_spatial_dimensions < 3, blocks
-        )
-        amap = map(lambda b: b.celldata.areas(), blocks2d)
-        return np.concatenate(list(amap))
+        return _lengths_of_block(self)
 
-    def area(self, *args, **kwargs) -> float:
-        """Returns the sum of areas in the model."""
-        return np.sum(self.areas(*args, **kwargs))
+    @cascade(reduce="sum")
+    def length(self) -> float:
+        """Returns the total length of the 1d cells of the subtree."""
+        return _lengths_of_block(self)
 
-    def volumes(self, *args, **kwargs) -> ndarray:
+    @cascade(reduce="concat")
+    def areas(self) -> ndarray:
         """
-        Returns the volumes of the cells in the mesh as the walk progresses
-        through the mesh.
-
-        To know which value belongs to which cell, you can use the `cell_ids`
-        method.
+        Returns the surface areas of the cells of the subtree, one row per cell in
+        tree order, `NaN` for the cells that are not 2d. The cross-sectional area
+        of 1d cells is their field `A`.
         """
-        blocks = self.cellblocks(*args, inclusive=True, **kwargs)
-        vmap = map(lambda b: b.celldata.volumes(), blocks)
-        return np.concatenate(list(vmap))
+        return _areas_of_block(self)
 
-    def volume(self, *args, **kwargs) -> float:
-        """Returns the net volume of the mesh."""
-        return np.sum(self.volumes(*args, **kwargs))
+    @cascade(reduce="sum")
+    def area(self) -> float:
+        """Returns the total surface area of the 2d cells of the subtree."""
+        return _areas_of_block(self)
+
+    @cascade(reduce="concat")
+    def volumes(self) -> ndarray:
+        """
+        Returns the volumes of the cells of the subtree, one row per cell in tree
+        order. 2d cells need their thickness `t`, 1d cells their cross-sectional
+        area `A`.
+        """
+        return self.celldata.volumes()
+
+    @cascade(reduce="concat")
+    def _weight_volumes_(self) -> ndarray:
+        return self.celldata._weight_volumes_()
+
+    @cascade(reduce="sum")
+    def volume(self) -> float:
+        """Returns the total volume of the cells of the subtree."""
+        return self.celldata.volumes()
 
     def index_of_closest_point(self, target: Iterable) -> int:
         """Returns the index of the closest point to a target."""
@@ -1814,7 +2106,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         :func:`~sigmaepsilon.mesh.utils.utils.nodal_distribution_factors`
         """
         assert self.is_source(), "This can only be called on objects with PointData."
-        topo = self.topology()
+        topo = self._local_topology_()
 
         if isinstance(topo, TopologyArray):
             if topo.is_jagged():
@@ -1824,7 +2116,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
         if isinstance(weights, str):
             if weights == "volume":
-                weights = self.volumes()
+                weights = self._weight_volumes_()
             elif weights == "uniform":
                 weights = np.ones(topo.shape[0], dtype=float)
 
@@ -1838,7 +2130,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
     def _rotate_attached_cells_(self, *args, **kwargs):
         for block in self.cellblocks(inclusive=True):
-            block.celldata._rotate_(*args, **kwargs)
+            block.celldata._rotate_frames_(*args, **kwargs)
 
     def _in_all_pointdata_(self, key: str) -> bool:
         blocks = self.pointblocks(inclusive=True)
@@ -1853,7 +2145,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         for block in blocks:
             source = block.source()
             coords = source.coords()
-            topo = block.topology().to_numpy()
+            topo = block.celldata.connectivity
 
             point_data = None
             if isinstance(data, ndarray):
@@ -1997,6 +2289,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             k3d.Plot
                 A K3D Plot Widget, which is a result of a call to `k3d.plot`.
             """
+            warn_removed_plotting("PolyData.to_k3d", "K3D")
             exporter: Callable = exporters["k3d"]
             return exporter(self, *args, **kwargs)
 
@@ -2021,6 +2314,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             :func:`to_k3d`
             :func:`k3d.plot`
             """
+            warn_removed_plotting("PolyData.k3dplot", "K3D")
             plotter: Callable = plotters["k3d"]
             return plotter(self, *args, **kwargs)
 
@@ -2084,76 +2378,96 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         :func:`k3dplot`
         """
         backend = backend.lower()
+        if backend == "k3d":
+            warn_removed_plotting('PolyData.plot(backend="k3d")', "K3D")
         if notebook and backend == "k3d":
             return self.k3dplot(config_key=config_key, **kwargs)
         elif backend == "pyvista":
             return self.pvplot(notebook=notebook, config_key=config_key, **kwargs)
 
-    def _reindex(self) -> NoneType:
-        source = self.source()
-
-        for cb in self.cellblocks(inclusive=True):
-            if cb.celldata.pointdata is None:
-                cb.celldata.pointdata = source.pointdata
-
-        self._generate_ids()
-
-    def _generate_ids(self) -> NoneType:
-        """
-        Generates global indices for the points and the cells of the block and
-        everything below it, using the index managers of the root.
-        """
-        root = self.root
-
-        for cb in self.cellblocks(inclusive=True):
-            GIDs = root.cim.generate_np(len(cb.celldata))
-            cb.celldata.id = atleast1d(GIDs)
-
-        for pb in self.pointblocks(inclusive=True):
-            GIDs = root.pim.generate_np(len(pb.pointdata))
-            pb.pointdata.id = atleast1d(GIDs)
-
     def __after_join_parent__(
         self, parent: DeepDict, key: Hashable | NoneType = None
     ) -> NoneType:
         super().__after_join_parent__(parent, key)
-        self._point_index_manager = None
-        self._cell_index_manager = None
-        self._reindex()
-
-    def __after_leave_parent__(self) -> NoneType:
-        has_cd = self.celldata is not None
-        has_pd = self.pointdata is not None
-
-        if has_cd or has_pd:
-            root = self.root
-            is_root = self is root
-
-        if has_cd and not is_root:
-            self._recycle_ids(root.cim, self.celldata.id)
-            self.celldata._store.remove("id", True)
-
-        if has_pd and not is_root:
-            self._recycle_ids(root.pim, self.pointdata.id)
-            self.pointdata._store.remove("id", True)
-
-        super().__after_leave_parent__()
-
-        # the block is a root now, it needs its own index managers
-        self._point_index_manager = IndexManager()
-        self._cell_index_manager = IndexManager()
-
-    @staticmethod
-    def _recycle_ids(manager: IndexManager, ids: ndarray) -> NoneType:
-        """
-        Recycles the indices of a leaving block. The indices can be set by the
-        user, those that the manager didn't hand out are skipped.
-        """
-        ids = np.unique(ids)
-        manager.recycle(ids[manager.in_use(ids)])
+        # the cells without points of their own refer to the points of the source;
+        # the ids need nothing, they are computed from the place of the block
+        source = self.source()
+        for cb in self.cellblocks(inclusive=True):
+            if cb.celldata.pointdata is None:
+                cb.celldata.pointdata = source.pointdata
 
     def __repr__(self):
         return "PolyData(%s)" % (dict.__repr__(self))
 
 
 containers.register(PolyData)
+
+
+def _warn_if_not_a_block(key: Any, value: Any) -> None:
+    if isinstance(value, PolyData):
+        return
+    if key == "frame" and isinstance(value, FrameLike):
+        warn_change(
+            "`frame` is not a keyword of PolyData: the frame is stored as an item "
+            "named 'frame', and the points keep their own frame. From 4.0 on the "
+            "items of a PolyData are blocks only, and other items raise a TypeError. "
+            "Give the frame to the points, e.g. `PointData(x=coords, frame=frame)`",
+            FutureWarning,
+            stacklevel=caller_stacklevel(),
+        )
+        return
+    warn_change(
+        f"The item {key!r} of a PolyData is a {type(value).__name__}, not a "
+        "PolyData; from 4.0 on the items of a PolyData are blocks only, and other "
+        "items raise a TypeError. Keep other data in the configuration of the block "
+        "(`block.config`), and values per point or cell in `pointdata.data` or "
+        "`celldata.data`",
+        FutureWarning,
+        stacklevel=caller_stacklevel(),
+    )
+
+
+def _block_name(block: PolyData) -> str:
+    address = block.address
+    return str(list(address)) if address else "the root"
+
+
+def _spec_key(spec: Any) -> tuple:
+    return (spec.kind, spec.location, spec.dtype, spec.shape)
+
+
+def _filled_rows(
+    cells: CellData, spec: Any, row: tuple, fill_value: Any, name: str
+) -> ndarray:
+    """The rows of the cells of a block without the field `name`."""
+    dtype = np.dtype(spec.dtype) if spec.dtype is not None else np.dtype(float)
+    if fill_value is None:
+        fill_value = spec.default
+    if fill_value is None:
+        if dtype.kind not in "fc":
+            raise ValueError(
+                f"the cell field {name!r} has dtype {dtype}: give a 'fill_value'"
+            )
+        fill_value = np.nan
+    if not np.can_cast(np.asarray(fill_value).dtype, dtype, casting="same_kind"):
+        raise ValueError(
+            f"the fill value {fill_value!r} doesn't cast to the dtype {dtype} of "
+            f"the cell field {name!r}"
+        )
+    if spec.location == "node":
+        row = (cells.Geometry.number_of_nodes,) + tuple(row[1:])
+    return np.full((len(cells),) + tuple(row), fill_value, dtype=dtype)
+
+
+def _lengths_of_block(block: PolyData) -> ndarray:
+    cells = block.celldata
+    if cells.Geometry.number_of_spatial_dimensions == 1:
+        return cells.lengths()
+    return np.full(len(cells), np.nan)
+
+
+def _areas_of_block(block: PolyData) -> ndarray:
+    cells = block.celldata
+    if cells.Geometry.number_of_spatial_dimensions == 2:
+        return cells.areas()
+    return np.full(len(cells), np.nan)

@@ -1,4 +1,5 @@
 from ..config import __hask3d__
+from .._deprecation import warn_removed_plotting
 from ..helpers import plotters
 
 if not __hask3d__:  # pragma: no cover
@@ -68,6 +69,7 @@ else:
             k3dplot(mesh, fig, scalars=scalars, menu_visibility=False, cmap=cmap)
             fig
         """
+        warn_removed_plotting("sigmaepsilon.mesh.plotting.k3dplot", "K3D")
         if scene is None:
             scene = k3d.plot(menu_visibility=menu_visibility)
         return obj.to_k3d(scene=scene, **kwargs)

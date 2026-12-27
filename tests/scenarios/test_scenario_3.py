@@ -44,21 +44,21 @@ class TestScenario3(unittest.TestCase):
         # crate supporting pointcloud
         frame = CartesianFrame(dim=3)
         pd = PointData(x=coords, frame=frame)
-        mesh = PolyData(pd, frame=frame)
+        mesh = PolyData(pd)
 
         # tetrahedra
         cdTET4 = TET4(topology=tTET4, frames=frame)
-        mesh["tetra"] = PolyData(cdTET4, frame=frame)
+        mesh["tetra"] = PolyData(cdTET4)
         mesh["tetra"].config["A", "color"] = "green"
 
         # hexahedra
         cdH8 = H8(topology=tH8, frames=frame)
-        mesh["hex"] = PolyData(cdH8, frame=frame)
+        mesh["hex"] = PolyData(cdH8)
         mesh["hex"].config["A", "color"] = "blue"
 
         # lines
-        cdL2 = L2(topology=tL2, frames=frames_of_lines(coords, tL2))
-        mesh["line"] = LineData(cdL2, frame=frame)
+        cdL2 = L2(topology=tL2, frames=frames_of_lines(coords, tL2), A=1.0)
+        mesh["line"] = LineData(cdL2)
         mesh["line"].config["A", "color"] = "red"
         mesh["line"].config["A", "line_width"] = 3
         mesh["line"].config["A", "render_lines_as_tubes"] = True

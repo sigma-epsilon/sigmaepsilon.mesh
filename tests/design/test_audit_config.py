@@ -21,14 +21,16 @@ KEY = PolyData._pv_config_key_
 
 
 def test_metadata_sits_in_the_dict_of_child_blocks(mixed_mesh: PolyData):
-    mixed_mesh["Solids"]["material"] = "steel"
+    with pytest.warns(FutureWarning, match="items of a PolyData are blocks only"):
+        mixed_mesh["Solids"]["material"] = "steel"
 
     assert mixed_mesh["Solids"]["material"] == "steel"
     assert list(mixed_mesh["Solids"].keys()) == ["material"]
 
 
 def test_reading_a_typo_creates_an_empty_child_block(mixed_mesh: PolyData):
-    _ = mixed_mesh["Solids"]["materal"]
+    with pytest.warns(FutureWarning, match="from 4.0 on it raises a KeyError"):
+        _ = mixed_mesh["Solids"]["materal"]
 
     assert list(mixed_mesh["Solids"].keys()) == ["materal"]
     assert isinstance(mixed_mesh["Solids"]["materal"], PolyData)

@@ -65,16 +65,24 @@ def mesh() -> PolyData:
     mesh["plate"] = TriMesh(
         PointData(x=x, frame=CartesianFrame(dim=3)), T3(topology=triangles, t=0.5)
     )
-    mesh["parts"]["material"] = {"name": "steel"}
+    with pytest.warns(FutureWarning, match="items of a PolyData are blocks only"):
+        mesh["parts"]["material"] = {"name": "steel"}  # an item of 3.x, not of 4.0
     mesh.name = "structure"
     return mesh
 
 
-def assert_same_fields(a, b):
+def assert_same_fields(a, b, ids: bool = True):
+    """
+    The fields of `a` and `b` are the same. With `ids=False`, `b` is out of the mesh
+    of `a` and has no ids, which are computed from the place in a mesh.
+    """
     assert list(a.core) == list(b.core)
     assert list(a.data) == list(b.data)
-    assert a.fields == b.fields
-    for field in a.fields:
+    fields = a.fields if ids else [f for f in a.fields if f != "id"]
+    assert fields == b.fields
+    if not ids:
+        assert not b.has_id and b.id is None
+    for field in fields:
         x, y = a.to_numpy(field), b.to_numpy(field)
         # fields filled up by `to_standard_form` have NaN values
         assert np.array_equal(x, y, equal_nan=x.dtype.kind == "f")
@@ -138,7 +146,8 @@ def test_copy_is_independent(mesh: PolyData, round_trip):
     result["parts"]["material"]["name"] = "timber"
     result["parts", "beams"].config[KEY]["color"] = "blue"
     del result["plate"]
-    result.rotate("Space", [0, 0, 1.0], "XYZ")
+    with pytest.warns(DeprecationWarning, match="removed in 4.0"):
+        result.rotate("Space", [0, 0, 1.0], "XYZ")
 
     assert not np.allclose(result.pointdata.x, x)
     assert np.array_equal(mesh.pointdata.x, x)
@@ -152,7 +161,8 @@ def test_copy_is_independent(mesh: PolyData, round_trip):
 
 def test_copy_can_be_edited(mesh: PolyData, round_trip):
     result = round_trip(mesh)
-    n_points, n_cells = result.pim.next, result.cim.next
+    n_points = sum(len(b.pointdata) for b in result.pointblocks(inclusive=True))
+    n_cells = result.number_of_cells()
     x, triangles, _ = triangulate(size=(1, 1), shape=(2, 2))
 
     result["new"] = TriMesh(PointData(x=x), T3(topology=triangles))
@@ -177,7 +187,7 @@ def test_block_becomes_the_root_of_a_new_mesh(mesh: PolyData, round_trip):
     assert list(result.keys()) == ["solids", "beams", "material"]
     assert np.array_equal(result["solids"].celldata.id, [0, 1])
     assert np.array_equal(result["beams"].celldata.id, [2, 3, 4])
-    assert result.cim.next == 5
+    assert result.number_of_cells() == 5
     # the points of the mesh are still available through the cells
     assert np.array_equal(result["solids"].celldata.pointdata.x, mesh.pointdata.x)
     # the original is left alone
@@ -195,7 +205,8 @@ def test_block_without_point_data_shortcut(mesh: PolyData, round_trip):
 
 
 def test_ids_set_by_the_user_are_kept(mesh: PolyData, round_trip):
-    mesh.pointdata.id = np.arange(100, 112)
+    with pytest.warns(DeprecationWarning, match="it is removed in 4.0"):
+        mesh.pointdata.id = np.arange(100, 112)
 
     assert np.array_equal(round_trip(mesh).pointdata.id, np.arange(100, 112))
 
@@ -216,7 +227,7 @@ def test_point_data(mesh: PolyData, round_trip):
 
     assert type(result) is PointData
     assert result.container is None
-    assert_same_fields(mesh.pointdata, result)
+    assert_same_fields(mesh.pointdata, result, ids=False)
     assert np.array_equal(result.frame.axes, mesh.pointdata.frame.axes)
     assert np.array_equal(result.frame.origo, [1.0, 2.0, 3.0])
 
@@ -233,7 +244,7 @@ def test_cells(mesh: PolyData, round_trip):
 
     assert type(result) is H8
     assert result.container is None
-    assert_same_fields(cells, result)
+    assert_same_fields(cells, result, ids=False)
     assert np.array_equal(result.pointdata.x, mesh.pointdata.x)
     assert result.volume() == pytest.approx(cells.volume())
 

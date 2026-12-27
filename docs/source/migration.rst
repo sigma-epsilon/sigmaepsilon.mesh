@@ -301,6 +301,201 @@ with its component axes, and a point field with components keeps them in
 ``cd.pull``. Fields with location ``"master"`` can't be pulled yet.
 
 
+Frames
+======
+
+*Changed in 3.8.* The frames of the cells and of the points are fixed after
+construction. The cells store their frames in the form they are given in: one frame
+for all of them, one for every cell, or a few frames that ``frame_index`` picks from.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``cd.frames = axes`` after construction
+     - ``L2(topology=..., frames=axes)``; a cell type that computes its frames
+       overrides ``_default_frames_()``
+   * - ``L2(topology=..., frames=axes3[orientation])``
+     - ``L2(topology=..., frames=axes3, frame_index=orientation)``, which stores the
+       3 frames once
+   * - ``mesh.rotate(...)``, ``mesh.spin(...)``, ``cd._rotate_(...)``
+     - rotate the coordinates before building the mesh, see below
+
+Setting ``cd.frames`` and the rotations work until 4.0, with a
+``DeprecationWarning``. The rotations turn the points and the frames of the cells, but
+no data given in them, such as loads in the frames of the cells. Rotate the
+coordinates instead:
+
+.. code-block:: python
+
+    import numpy as np
+    from sigmaepsilon.mesh import PolyData, PointData, grid
+    from sigmaepsilon.mesh.cells import H8
+    from sigmaepsilon.mesh.space import PointCloud
+
+    coords, topo = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
+
+    # mesh.rotate("Space", [0, 0, np.pi / 2], "XYZ") in 3.7
+    x = PointCloud(coords).rotate("Space", [0, 0, np.pi / 2], "XYZ").show()
+    mesh = PolyData(PointData(x=x), H8(topology=topo))
+
+    # mesh.spin(...) turned the points about their center
+    points = PointCloud(coords)
+    center = points.center()
+    x = points.centralize().rotate("Space", [0, 0, np.pi / 2], "XYZ").move(center).show()
+
+Two changes can't warn:
+
+- ``cd.frames`` returns a read-only array, and writing into it raises ``ValueError``.
+  Copy it first, ``cd.frames.copy()``.
+- ``PointData`` keeps a copy of its frame, and ``pd.frame`` returns a new frame
+  object. Orienting the frame given to the constructor, or the one returned, no
+  longer moves the points.
+
+
+Ids
+===
+
+*Changed in 3.8.* The global ids of the points and the cells are computed from the
+place of their block in the mesh: the number of points or cells of the blocks before
+it, in tree order (depth first, in the order of insertion), plus the local index.
+They are cached while the mesh is locked. Moving a block no longer rewrites its
+arrays, and a block outside of a mesh has no ids.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``pd.id = ids``, ``cd.id = ids``, ``H8(..., i=ids)``
+     - a numbering of your own in a user field, ``cd.data["number"] = ids``
+   * - ``mesh.pim``, ``mesh.cim``
+     - ``mesh.pointdata.id``, ``mesh.id``
+   * - ``mesh.cell_ids()``
+     - ``mesh.id``
+
+Setting the ids works until 4.0 with a ``DeprecationWarning``, and the ids set are
+returned instead of the computed ones; from 4.0 on ``id`` is read-only. The files and
+pickles of earlier versions load with computed ids.
+
+
+Methods on a subtree
+====================
+
+*Changed in 3.8.* The cell methods of ``PolyData`` walk the blocks with cells of the
+subtree in one order, the order of ``id``, and return one row per cell:
+
+.. code-block:: python
+
+    import numpy as np
+    from sigmaepsilon.mesh import PolyData, PointData, grid
+    from sigmaepsilon.mesh.cells import H8, L2
+
+    coords, topo = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
+    mesh = PolyData(PointData(x=coords))
+    mesh["Solids"] = PolyData(H8(topology=topo))
+    mesh["Beams"] = PolyData(L2(topology=topo[:, :2], A=0.01))
+
+    mesh.id                  # [0, 1, 2, 3]
+    mesh.celltypes()         # ['H8', 'H8', 'L2', 'L2']
+    mesh.lengths()           # [nan, nan, 1.0, 1.0]
+    mesh.volume()            # 2.02
+    mesh.cells_coords()      # a JaggedArray: rows of 8 and 2 points
+
+Results that changed:
+
+- ``areas()`` gives the surface areas of the 2d cells, and ``NaN`` for the other
+  cells, instead of leaving out the 3d blocks and giving the cross-sectional areas
+  ``A`` of the 1d cells. ``area()``, ``length()`` and ``volume()`` ignore the ``NaN``
+  rows.
+- ``topology()`` returns global point ids, which index ``mesh.root.coords()``: the ids
+  of the points of a block add the number of points of the blocks before it. They are
+  the ids of 3.7 for a mesh with one point cloud. ``block.celldata.topology()`` keeps
+  the indices into the points of the block.
+- ``cells_coords()`` and ``centers()`` work over blocks with different cell types and
+  several point clouds.
+
+``cell_field(name, missing="raise", fill_value=None)`` reads a field of the cells of a
+subtree; ``missing="fill"`` fills the rows of the blocks without it. A package adds a
+method of its own with the decorator ``sigmaepsilon.mesh.data.cascade.cascade``.
+
+A 2d cell without a thickness ``t`` and a 1d cell without a cross-sectional area
+``A`` count as 1.0 in a volume, with a ``FutureWarning``; from 4.0 on ``volumes()``
+raises ``ValueError``. Give them to the cells, ``L2(topology=..., A=0.01)``. The
+default weights of ``pull`` and ``nodal_distribution_factors`` use the length or
+the area of these cells, without a warning.
+
+
+Keys
+====
+
+*Changed in 3.8.* Reading a missing key of an unlocked mesh creates an empty block
+and warns with a ``FutureWarning``; from 4.0 on it raises ``KeyError``, so a typo is
+caught. Create nested blocks with a tuple key:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``mesh["A"]["Part1"] = PolyData(...)``, where ``"A"`` doesn't exist
+     - ``mesh["A", "Part1"] = PolyData(...)``
+
+
+Items
+=====
+
+*Changed in 3.8.* The items of a ``PolyData`` are blocks. In 3.x an item of another
+type is still stored, with a ``FutureWarning``; from 4.0 on it raises ``TypeError``.
+The same goes for keywords of the constructor that are not blocks. ``frame=`` is one of
+them: it never set a frame, it stored the frame as an item named ``'frame'``, so the
+points kept their own frame.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``PolyData(pd, cd, frame=frame)``
+     - ``PolyData(PointData(x=coords, frame=frame), cd)``
+   * - ``mesh["Solids"]["material"] = "steel"``
+     - keep it in the configuration of the block, ``mesh["Solids"].config``
+   * - ``mesh["Solids"]["density"] = values``, one value per cell
+     - ``mesh["Solids"].celldata.data["density"] = values``
+
+The configuration of a block changes in 4.0, see the changelog of 4.0.
+
+
+Plotting with K3D and Plotly
+============================
+
+*Deprecated in 3.8.* 4.0 removes the support of K3D and Plotly. The functions and
+methods below warn with a ``DeprecationWarning``. Plot with PyVista or Matplotlib
+instead.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``mesh.k3dplot(...)``, ``mesh.plot(backend="k3d", ...)``
+     - ``mesh.pvplot(...)``, ``mesh.plot(backend="pyvista", ...)``
+   * - ``mesh.to_k3d()``, ``sigmaepsilon.mesh.io.to_k3d``
+     - ``mesh.to_pv()``
+   * - ``sigmaepsilon.mesh.plotting.k3dplot``
+     - ``sigmaepsilon.mesh.plotting.pvplot``
+   * - ``plot_lines_plotly``, ``scatter_lines_plotly``, ``scatter_points_plotly``,
+       ``triplot_plotly`` of ``sigmaepsilon.mesh.plotting``
+     - ``mesh.pvplot(...)``, or ``triplot_mpl_mesh`` and ``triplot_mpl_data`` of
+       ``sigmaepsilon.mesh.plotting`` for triangles with Matplotlib
+   * - ``line_mesh.plot()``, ``line_mesh.plot(backend="plotly")``
+     - ``line_mesh.plot(backend="pyvista")``
+
+``LineData.plot`` plots with Plotly by default. Called without a backend, it warns
+with a ``FutureWarning``: from 4.0 on the default backend is PyVista.
+
+
 Labels
 ======
 

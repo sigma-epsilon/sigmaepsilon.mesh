@@ -19,7 +19,7 @@ class TestQ4(SigmaEpsilonTestCase):
         frame = CartesianFrame(dim=3)
 
         pd = PointData(x=coords)
-        cd = Q4(topology=topo, frames=frame)
+        cd = Q4(topology=topo, frames=frame, t=1.0)
         _ = PolyData(pd, cd)
 
         self.assertTrue(np.isclose(cd.area(), Lx * Ly))

@@ -425,9 +425,20 @@ class FieldStore:
     n_items: int or None
         The number of items, None until it is fixed by a write. The host should
         report it.
+    on_change: Callable[[], None] or None
+        Called after a field is written or removed, so that results derived from
+        the fields can be dropped. Default is None.
     """
 
-    __slots__ = ("_host", "_declared", "_values", "_specs", "_primary", "n_items")
+    __slots__ = (
+        "_host",
+        "_declared",
+        "_values",
+        "_specs",
+        "_primary",
+        "n_items",
+        "on_change",
+    )
 
     def __init__(
         self,
@@ -439,6 +450,7 @@ class FieldStore:
         self._host = host
         self._primary = primary
         self.n_items: int | None = None
+        self.on_change: Callable[[], None] | None = None
         self._declared: dict[str, FieldSpec] = dict(core or {})
         # keyed by (core, name): core fields and user fields are separate namespaces
         self._values: dict[tuple[bool, str], ndarray] = {}
@@ -537,6 +549,8 @@ class FieldStore:
             array, _ = validate_value(value, current, host)
         self._values[key] = array
         self._specs[key] = current
+        if self.on_change is not None:
+            self.on_change()
 
     def _refit(
         self, name: str, value: Any, current: FieldSpec, core: bool, at: Any
@@ -610,6 +624,8 @@ class FieldStore:
         """Removes the value and the spec of a field."""
         del self._values[(core, name)]
         del self._specs[(core, name)]
+        if self.on_change is not None:
+            self.on_change()
 
     def copy(self, host: Callable[[], FieldHost] | None = None) -> "FieldStore":
         """
@@ -635,6 +651,7 @@ class FieldStore:
 
     def __setstate__(self, state: dict) -> None:
         self._host = None
+        self.on_change = None
         self._primary = state["primary"]
         self.n_items = state["n_items"]
         self._declared = state["core"]

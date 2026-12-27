@@ -1,4 +1,5 @@
 from ...config import __hasplotly__
+from ..._deprecation import warn_removed_plotting
 
 if not __hasplotly__:  # pragma: no cover
 
@@ -25,6 +26,9 @@ else:
     def scatter_lines_plotly(
         coords: ndarray, topo: ndarray, fig: go.Figure = None
     ) -> go.Figure:
+        warn_removed_plotting(
+            "sigmaepsilon.mesh.plotting.scatter_lines_plotly", "Plotly"
+        )
         X, _ = explode_mesh_bulk(coords, topo)
         x = X[:, 0]
         y = X[:, 1]
@@ -100,6 +104,7 @@ else:
             plot_lines_plotly(coords, topo, scalars=data, scalar_labels=["X", "Y"])
 
         """
+        warn_removed_plotting("sigmaepsilon.mesh.plotting.plot_lines_plotly", "Plotly")
         n2 = topo[:, [0, -1]].max() + 1
         _scalars = scalars[:n2] if scalars is not None else None
 

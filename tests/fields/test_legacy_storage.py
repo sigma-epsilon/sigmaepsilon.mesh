@@ -118,7 +118,8 @@ def test_a_record_is_set_as_a_whole(mesh: PolyData):
     other._wrapped = subset
 
     assert np.array_equal(other.connectivity, cells.connectivity)
-    assert np.array_equal(other.id, cells.id)
+    # the ids of the record are not loaded, they are computed in a mesh
+    assert other.id is None
     assert not other.has_frames
 
 
