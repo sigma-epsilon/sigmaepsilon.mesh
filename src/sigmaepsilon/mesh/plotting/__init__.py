@@ -1,4 +1,11 @@
 from .pvplot import pvplot
+from .registry import (
+    Renderer,
+    register_backend,
+    register_renderer,
+    register_preset,
+    presets,
+)
 from .k3dplot import k3dplot
 from .mpl import (
     triplot_mpl_hinton,
@@ -17,6 +24,11 @@ from .plotly import (
 
 __all__ = [
     "pvplot",
+    "Renderer",
+    "register_backend",
+    "register_renderer",
+    "register_preset",
+    "presets",
     "triplot_mpl_hinton",
     "triplot_mpl_mesh",
     "triplot_mpl_data",

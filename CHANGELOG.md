@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `sigmaepsilon.mesh.data.Attrs`, `Style`, `BlockConfig` and `Cascade`: the pydantic models of the configuration of a block in 4.0, which holds its attributes (`attrs`), its style (`style`, `backend_styles`, `named_styles`) and the metadata of other tools (`meta`). The models validate values when they are set and keep only the values set on the block (`local_values()`, `is_set()`, `unset()`). `PolyData.config_class` names the model of a block class.
+- `sigmaepsilon.mesh.plotting.registry`: the registries of plotting backends (`pyvista`, `matplotlib`), renderers and presets. Renderers and presets are registered per backend for a cell type, by its label, or for the cells of a topological dimension, and the most specific one wins: the label, the labels of its bases, the dimension (per property for presets). Presets are settings of the session, changed in place with `presets(backend, dim=1).line_width = 0.8`. Packages register theirs in a module named by an entry point of the group `sigmaepsilon.mesh.renderers`. `Renderer`, `register_backend`, `register_renderer`, `register_preset` and `presets` are exported from `sigmaepsilon.mesh.plotting`.
 
 ### Changed
 

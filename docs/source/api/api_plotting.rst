@@ -7,6 +7,12 @@ The goal here is to collect functions for the most popular plotting libraries th
 well out of the box for the majority of cases and provide options for fine tuning.
 If you want more control over your plots, you should use these libraries directly.
 
+Backends, renderers and presets
+===============================
+
+.. automodule:: sigmaepsilon.mesh.plotting.registry
+    :members: Backend, Renderer, register_backend, backends, get_backend, register_renderer, find_renderer, register_preset, presets, preset_values, lookup_keys
+
 Plotting with Matplotlib
 ========================
 
