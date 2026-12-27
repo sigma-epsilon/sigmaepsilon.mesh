@@ -45,6 +45,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic.fields import FieldInfo
 
 __all__ = ["Cascade", "Attrs", "Style", "BlockConfig"]
 
@@ -67,6 +68,11 @@ class Cascade:
     """
 
 
+def _model_fields(cls: type[BaseModel]) -> dict[str, FieldInfo]:
+    """The fields of a model class, by name."""
+    return dict(cls.model_fields)
+
+
 class _LocalValues(BaseModel):
     """
     A model that knows which of its values were set. Nested models of this kind and
@@ -82,7 +88,7 @@ class _LocalValues(BaseModel):
         ``model_validate`` turns back into an equal model, with the same values set.
         """
         result: dict[str, Any] = {}
-        for name in type(self).model_fields:
+        for name in _model_fields(type(self)):
             value = getattr(self, name)
             is_set = name in self.model_fields_set
             if isinstance(value, _LocalValues):
@@ -129,8 +135,8 @@ class _LocalValues(BaseModel):
         extra = self.__pydantic_extra__
         if extra is not None and name in extra:
             del extra[name]
-        elif name in type(self).model_fields:
-            field = type(self).model_fields[name]
+        elif name in _model_fields(type(self)):
+            field = _model_fields(type(self))[name]
             self.__dict__[name] = field.get_default(call_default_factory=True)
         else:
             raise KeyError(f"{type(self).__name__} has no value {name!r}")
@@ -143,7 +149,7 @@ class _LocalValues(BaseModel):
             if name.startswith("_"):
                 continue
             for base in bases:
-                if name in base.model_fields:
+                if name in _model_fields(base):
                     raise TypeError(
                         f"{cls.__name__}.{name}: {name!r} is already declared by "
                         f"{base.__name__}; a subclass adds new names and can't "
@@ -206,7 +212,7 @@ class Attrs(_LocalValues):
         """Returns the names of the fields that cascade."""
         return frozenset(
             name
-            for name, field in cls.model_fields.items()
+            for name, field in _model_fields(cls).items()
             if any(isinstance(m, Cascade) for m in field.metadata)
         )
 
@@ -215,7 +221,7 @@ class Attrs(_LocalValues):
         Returns the value under `key`, declared or not, or `default` if there is no
         such value.
         """
-        if key in type(self).model_fields:
+        if key in _model_fields(type(self)):
             return getattr(self, key)
         return (self.__pydantic_extra__ or {}).get(key, default)
 
@@ -347,9 +353,9 @@ class BlockConfig(_LocalValues):
     @classmethod
     def __pydantic_init_subclass__(cls, **kwargs) -> None:
         super().__pydantic_init_subclass__(**kwargs)
-        style = cls.model_fields["style"].annotation
+        style = _model_fields(cls)["style"].annotation
         for name in ("backend_styles", "named_styles"):
-            annotation = cls.model_fields[name].annotation
+            annotation = _model_fields(cls)[name].annotation
             if annotation != dict[str, style]:
                 raise TypeError(
                     f"{cls.__name__}.{name} must be declared as dict[str, "
