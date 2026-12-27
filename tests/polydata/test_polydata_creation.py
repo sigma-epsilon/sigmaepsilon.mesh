@@ -130,12 +130,13 @@ class TestPolyDataCreation(unittest.TestCase):
         B = mesh["B"]
         del mesh["B"]
 
+        # the ids follow from the places of the blocks, nothing is stored
         self.assertTrue(B.is_root())
-        self.assertFalse(B.pointdata.has_id)
-        self.assertTrue(B.pim is not None)
-        self.assertTrue(B.cim is not None)
-        self.assertTrue(np.all(np.sort(mesh.pim.generate_np(5)) == np.arange(5, 10)))
-        self.assertTrue(np.all(np.sort(mesh.cim.generate_np(4)) == np.arange(4, 8)))
+        self.assertTrue(np.all(B.pointdata.id == np.arange(5)))
+        self.assertTrue(np.all(B.celldata.id == np.arange(4)))
+        self.assertTrue(np.all(mesh["A"].pointdata.id == np.arange(5)))
+        self.assertTrue(np.all(mesh["A"].celldata.id == np.arange(4)))
+        self.assertFalse(B.pointdata._store.has_value("id", True))
 
     def test_single_host_remove_block(self):
         coordsA, topologyA, framesA = self._gen_L2_mesh_data()
@@ -154,7 +155,6 @@ class TestPolyDataCreation(unittest.TestCase):
         del mesh["B"]
 
         self.assertTrue(B.is_root())
-        self.assertTrue(B.pim is not None)
-        self.assertTrue(B.cim is not None)
+        self.assertTrue(np.all(B.celldata.id == np.arange(4)))
         self.assertTrue(np.all(mesh.pointdata.id == np.arange(10)))
-        self.assertTrue(np.all(np.sort(mesh.cim.generate_np(4)) == np.arange(4, 8)))
+        self.assertTrue(np.all(mesh["A"].celldata.id == np.arange(4)))

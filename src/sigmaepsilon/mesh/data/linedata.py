@@ -27,7 +27,7 @@ class LineData(PolyData):
         Returns the figure object.
         """
         coords = self.coords()
-        topo = self.topology().to_numpy()
+        topo = self._local_topology_().to_numpy()
         kwargs.update(dict(scalars=scalars, fig=fig))
         return plot_lines_plotly(coords, topo, **kwargs)
 

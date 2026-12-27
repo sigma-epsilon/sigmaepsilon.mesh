@@ -354,6 +354,95 @@ Two changes can't warn:
   longer moves the points.
 
 
+Ids
+===
+
+*Changed in 3.8.* The global ids of the points and the cells are computed from the
+place of their block in the mesh: the number of points or cells of the blocks before
+it, in tree order (depth first, in the order of insertion), plus the local index.
+They are cached while the mesh is locked. Moving a block no longer rewrites its
+arrays, and a block outside of a mesh has no ids.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``pd.id = ids``, ``cd.id = ids``, ``H8(..., i=ids)``
+     - a numbering of your own in a user field, ``cd.data["number"] = ids``
+   * - ``mesh.pim``, ``mesh.cim``
+     - ``mesh.pointdata.id``, ``mesh.id``
+   * - ``mesh.cell_ids()``
+     - ``mesh.id``
+
+Setting the ids works until 4.0 with a ``DeprecationWarning``, and the ids set are
+returned instead of the computed ones; from 4.0 on ``id`` is read-only. The files and
+pickles of earlier versions load with computed ids.
+
+
+Methods on a subtree
+====================
+
+*Changed in 3.8.* The cell methods of ``PolyData`` walk the blocks with cells of the
+subtree in one order, the order of ``id``, and return one row per cell:
+
+.. code-block:: python
+
+    import numpy as np
+    from sigmaepsilon.mesh import PolyData, PointData, grid
+    from sigmaepsilon.mesh.cells import H8, L2
+
+    coords, topo = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
+    mesh = PolyData(PointData(x=coords))
+    mesh["Solids"] = PolyData(H8(topology=topo))
+    mesh["Beams"] = PolyData(L2(topology=topo[:, :2], A=0.01))
+
+    mesh.id                  # [0, 1, 2, 3]
+    mesh.celltypes()         # ['H8', 'H8', 'L2', 'L2']
+    mesh.lengths()           # [nan, nan, 1.0, 1.0]
+    mesh.volume()            # 2.02
+    mesh.cells_coords()      # a JaggedArray: rows of 8 and 2 points
+
+Results that changed:
+
+- ``areas()`` gives the surface areas of the 2d cells, and ``NaN`` for the other
+  cells, instead of leaving out the 3d blocks and giving the cross-sectional areas
+  ``A`` of the 1d cells. ``area()``, ``length()`` and ``volume()`` ignore the ``NaN``
+  rows.
+- ``topology()`` returns global point ids, which index ``mesh.root.coords()``: the ids
+  of the points of a block add the number of points of the blocks before it. They are
+  the ids of 3.7 for a mesh with one point cloud. ``block.celldata.topology()`` keeps
+  the indices into the points of the block.
+- ``cells_coords()`` and ``centers()`` work over blocks with different cell types and
+  several point clouds.
+
+``cell_field(name, missing="raise", fill_value=None)`` reads a field of the cells of a
+subtree; ``missing="fill"`` fills the rows of the blocks without it. A package adds a
+method of its own with the decorator ``sigmaepsilon.mesh.data.cascade.cascade``.
+
+A 2d cell without a thickness ``t`` and a 1d cell without a cross-sectional area
+``A`` count as 1.0 in a volume, with a ``FutureWarning``; from 4.0 on ``volumes()``
+raises ``ValueError``. Give them to the cells, ``L2(topology=..., A=0.01)``. The
+default weights of ``pull`` and ``nodal_distribution_factors`` use the length or
+the area of these cells, without a warning.
+
+
+Keys
+====
+
+*Changed in 3.8.* Reading a missing key of an unlocked mesh creates an empty block
+and warns with a ``FutureWarning``; from 4.0 on it raises ``KeyError``, so a typo is
+caught. Create nested blocks with a tuple key:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``mesh["A"]["Part1"] = PolyData(...)``, where ``"A"`` doesn't exist
+     - ``mesh["A", "Part1"] = PolyData(...)``
+
+
 Labels
 ======
 

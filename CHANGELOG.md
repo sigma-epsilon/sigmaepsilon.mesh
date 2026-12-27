@@ -13,16 +13,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `frame_index` of the cell constructors: the index of the frame of every cell in `frames`, e.g. `L2(topology=..., frames=axes3, frame_index=orientation)` for 10⁵ beams with 3 orientations.
 - `points_of_cells` takes `frame_index`, and a single frame is no longer expanded to the cells. The local coordinates, the Jacobians, the areas of triangles and the normals of the cells read the stored form of the frames.
 - `CellData._default_frames_()`: the frames of cells created without them; a cell type with frames of its own overrides it.
+- `PolyData.id`: the global ids of the cells of a subtree, also on a block without cells of its own.
+- `PolyData.celltypes()`, `PolyData.lengths()`, `PolyData.length()` and `PolyData.cell_field(name, missing="raise", fill_value=None)`, which reads a field of the cells of a subtree and can fill the rows of the blocks without it.
+- `sigmaepsilon.mesh.data.cascade.cascade`: a decorator that makes a method written for one cell block cascade over the subtree, with the filters of `cellblocks()` (`blocktype`, `deep`) and caching while the mesh is locked. The cell methods of `PolyData` use it.
 
 ### Changed
 
 - `cd.frames` returns a read-only array, a view of the stored frames where it can be. Writing into it raises `ValueError`; write to a copy.
 - `PointData` keeps a copy of the frame it is given, and `pd.frame` returns a new frame object, so orienting either no longer moves the points.
+- The global ids of points and cells are computed from the place of their block in the mesh, in tree order, and cached while the mesh is locked. Adding, moving or removing a block no longer rewrites the arrays of the blocks, and a block outside of a mesh has no ids. Ids stored by the files and pickles of earlier versions are dropped on load. `list(cd.core)` no longer lists `id`.
+- The cell methods of `PolyData` walk the subtree in one order and return one row per cell: `areas()` gives `NaN` for the cells that are not 2d, instead of leaving out the 3d blocks and giving the cross-sectional areas of 1d cells, and `area()`, `length()` and `volume()` ignore the `NaN` rows. `cells_coords()` returns a `JaggedArray` over blocks with different cell types, and `centers()` and `cells_coords()` work over several point clouds.
+- `PolyData.topology()` returns global point ids, which index `mesh.root.coords()`: the ids of the points of a block add the number of points of the blocks before it. For a mesh with one point cloud they are the same as before. It takes only `return_inds` and the filters `blocktype` and `deep`.
+- While a mesh is locked, writing a field of its points or cells drops the cached ids and results.
 
 ### Deprecated
 
 - Setting `cd.frames` after construction: the frames are fixed from 4.0 on. Give them to the constructor.
 - `PolyData.rotate`, `PolyData.spin` and `CellData._rotate_`: they turn the points and the frames of the cells, but no data given in them. Rotate the coordinates before building the mesh, e.g. with `PointCloud.rotate`.
+- Setting `pd.id` or `cd.id`, also with the `i` and `id` keywords of the constructors: the ids are computed from 4.0 on. Until then the ids set are returned. Keep a numbering of your own in a user field.
+- `PolyData.pim` and `PolyData.cim`, use `pointdata.id` and `id`; `PolyData.cell_ids()`, use `PolyData.id`.
+- A 2d cell without a thickness `t` or a 1d cell without a cross-sectional area `A` counts as 1.0 in a volume with a `FutureWarning`; from 4.0 on it raises `ValueError`. The default weights of `pull` and `nodal_distribution_factors` use the length or the area of these cells, without a warning.
+- Reading a missing key of an unlocked mesh creates a block with a `FutureWarning`; from 4.0 on it raises `KeyError`. Create nested blocks with a tuple key, `mesh["A", "Part1"] = PolyData(...)`.
 
 ### Fixed
 

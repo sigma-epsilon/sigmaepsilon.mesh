@@ -45,6 +45,7 @@ from ..typing import (
 )
 from .akwrapper import AkWrapper, AwkwardLike
 from .fields import FieldHost, FieldSpec
+from .holder import id_property
 from .frames import FrameStorage
 from .meta import DataMeta
 from ..space import PointCloud, CartesianFrame
@@ -192,7 +193,13 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
     >>> "load" in cells
     True
     >>> list(cells.core), list(cells.data)
-    (['connectivity', 't', 'id'], ['load'])
+    (['connectivity', 't'], ['load'])
+
+    The ids of the cells are not stored, they follow from the place of the block in its
+    mesh:
+
+    >>> cells.id.tolist()
+    [0]
 
     See Also
     --------
@@ -285,11 +292,14 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
                 self.activity = activity
 
             if isinstance(i, ndarray):
-                self.id = i
+                self.id = i  # deprecated, warns
 
+            ids = kwargs.pop("id", None)
             core = type(self).Schema.fields()
             for name in [k for k in kwargs if k in core]:
                 self.core.set(name, kwargs.pop(name))
+            if ids is not None:
+                self.id = ids  # deprecated, warns
 
             fields = {} if fields is None else dict(fields)
             if self.has_connectivity:
@@ -442,10 +452,12 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         warn_deprecated("CellData.has_nodes", "CellData.has_connectivity")
         return self.has_connectivity
 
+    id = id_property("cells")
+
     @property
     def has_id(self) -> bool:
-        """`True` if the global indices of the cells are set."""
-        return self._store.has_value("id", True)
+        """`True` if the cells have global ids: they are in a mesh, or were given."""
+        return self._store.has_value("id", True) or self._computed_id_() is not None
 
     @property
     def has_frames(self) -> bool:
@@ -944,17 +956,34 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
 
     def thickness(self) -> ndarray:
         """
-        Returns the thicknesses of the cells. If not set, a thickness
-        of 1.0 is returned for each cell. Only for 2d cells.
+        Returns the thicknesses of the cells. Only for 2d cells.
+
+        Without a thickness, a thickness of 1.0 is returned for each cell with a
+        `FutureWarning`; from 4.0 on it raises a `ValueError`.
         """
         if self.Geometry.number_of_spatial_dimensions == 2:
             if self.has_thickness:
                 t = self.t
             else:
+                self._warn_missing_input_("t", "thickness")
                 t = np.ones(len(self), dtype=float)
             return t
         else:
             raise NotImplementedError("This is only for 2d cells")
+
+    def _warn_missing_input_(self, name: str, what: str) -> None:
+        container = self.__dict__.get("_container")
+        address = None if container is None else container.address
+        where = f"block {list(address)}" if address else "the root block"
+        if container is None:
+            where = "a block outside of a mesh"
+        warn_change(
+            f"The {self.label} cells of {where} have no {what} {name!r}; it counts "
+            f"as 1.0 until 4.0, and raises a ValueError from 4.0 on. Set it on the "
+            f"cells, e.g. `cells.{name} = 1.0`",
+            FutureWarning,
+            stacklevel=caller_stacklevel(),
+        )
 
     def length(self) -> float:
         """
@@ -993,13 +1022,16 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
 
         Note
         ----
-        For 1d cells, the cross sectional areas are returned.
+        For 1d cells, the cross sectional areas `A` are returned. Without them, an
+        area of 1.0 is returned for each cell with a `FutureWarning`; from 4.0 on it
+        raises a `ValueError`.
         """
         NDIM: int = self.Geometry.number_of_spatial_dimensions
         if NDIM == 1:
             if self.has_areas:
                 return self.A
             else:
+                self._warn_missing_input_("A", "cross-sectional area")
                 return np.ones((len(self)))
         elif NDIM == 2:
             coords = self.source_coords()
@@ -1041,6 +1073,17 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             return cell_measures(ecoords, dshp, quad.weight)
         else:  # pragma: no cover
             raise NotImplementedError
+
+    def _weight_volumes_(self) -> ndarray:
+        """
+        The volumes of the cells as weights: the measures of the cells where the
+        thickness or the cross-sectional area is missing, without a warning.
+        """
+        NDIM: int = self.Geometry.number_of_spatial_dimensions
+        missing = (NDIM == 1 and not self.has_areas) or (
+            NDIM == 2 and not self.has_thickness
+        )
+        return self.measures() if missing else self.volumes()
 
     def source_points(self) -> PointCloud:
         """

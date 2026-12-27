@@ -31,12 +31,20 @@ class TestPointData(SigmaEpsilonTestCase):
             ValueError, setattr, pd, "activity", np.ones((nP - 1), dtype=bool)
         )
 
-        pd.id = np.arange(nP)
-        self.assertTrue(pd.has_id)
-        self.assertRaises(TypeError, setattr, pd, "id", "a")
-        self.assertRaises(TypeError, setattr, pd, "id", np.ones((nP), dtype=float))
-        self.assertRaises(ValueError, setattr, pd, "id", np.ones((nP, 2), dtype=int))
-        self.assertRaises(ValueError, setattr, pd, "id", np.ones((nP - 1), dtype=int))
+        # setting the ids is deprecated, they are computed in a mesh
+        with self.assertWarns(DeprecationWarning):
+            pd.id = np.arange(nP)
+            self.assertTrue(pd.has_id)
+            self.assertRaises(TypeError, setattr, pd, "id", "a")
+            self.assertRaises(
+                TypeError, setattr, pd, "id", np.ones((nP), dtype=float)
+            )
+            self.assertRaises(
+                ValueError, setattr, pd, "id", np.ones((nP, 2), dtype=int)
+            )
+            self.assertRaises(
+                ValueError, setattr, pd, "id", np.ones((nP - 1), dtype=int)
+            )
 
         pd.x = coords
         self.assertTrue(pd.has_x)
@@ -49,7 +57,8 @@ class TestPointData(SigmaEpsilonTestCase):
 
     def test_core_keywords(self):
         x = np.zeros((3, 3))
-        pd = PointData(x=x, activity=True, id=np.arange(3) + 10)
+        with self.assertWarns(DeprecationWarning):
+            pd = PointData(x=x, activity=True, id=np.arange(3) + 10)
         self.assertEqual(list(pd.core), ["x", "activity", "id"])
         self.assertTrue(pd.core.is_uniform("activity"))
         self.assertTrue(np.all(pd.activity))

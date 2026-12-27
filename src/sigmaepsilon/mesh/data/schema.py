@@ -190,7 +190,9 @@ def merge_schemas(cls: type, declared: type | None) -> type[Schema]:
                 f"{owners[name].cls.__name__}; a field can't be declared again, not "
                 "even with another spec"
             )
-        if hasattr(cls, name):
+        own_property = isinstance(cls.__dict__.get(name), property)
+        if hasattr(cls, name) and not own_property:
+            # a class can give a field it declares a property of its own
             raise TypeError(
                 f"{cls.__name__}.Schema.{name}: the field would hide the attribute "
                 f"{name!r} of {cls.__name__}"
