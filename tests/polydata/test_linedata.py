@@ -1,5 +1,4 @@
 import unittest
-from unittest import mock
 
 import numpy as np
 import pytest
@@ -24,17 +23,10 @@ class TestLineData(SigmaEpsilonTestCase):
 
         self.mesh: LineData = LineData(pd, cd)
 
-    def test_linedata_plot_with_plotly(self):
-        with pytest.warns(DeprecationWarning, match="support of Plotly"):
+    def test_linedata_plot_with_plotly_is_removed(self):
+        with self.assertRaises(ValueError):
             self.mesh.plot(backend="plotly")
-        with pytest.warns(DeprecationWarning, match="support of Plotly"):
-            self.mesh.__plot_plotly__()
-
-    def test_linedata_plot_with_plotly_not_installed(self):
-        with mock.patch("sigmaepsilon.mesh.data.linedata.__hasplotly__", False):
-            with pytest.warns(DeprecationWarning, match="support of Plotly"):
-                with self.assertRaises(ImportError):
-                    self.mesh.plot(backend="plotly")
+        assert not hasattr(self.mesh, "__plot_plotly__")
 
     def test_linedata_plot_with_vtk_means_pyvista(self):
         plotter = self.mesh.plot(backend="vtk", return_plotter=True, off_screen=True)

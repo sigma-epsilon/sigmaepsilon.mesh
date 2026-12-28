@@ -526,8 +526,8 @@ by PyVista, are presets of ``sigmaepsilon.mesh.plotting``, changed with
      - ``block.config.style.backend_options["pyvista"] = {"style": "wireframe"}``;
        ``style`` names a named style
    * - ``block.config["k3d", "plot", ...]``
-     - ``block.config.style.backend_options["k3d"] = {...}``, until the support of
-       K3D is removed
+     - the style of the block, ``block.config.style``, for PyVista or Matplotlib (K3D
+       is removed, see `Plotting with K3D and Plotly`_)
    * - ``_init_config_`` of a subclass
      - a preset, ``register_preset("pyvista", celltype="MyCell", style=Style(...))``,
        or a ``config_class`` with models of its own
@@ -539,9 +539,10 @@ empty configuration.
 Plotting with K3D and Plotly
 ============================
 
-*Deprecated in 3.8.* 4.0 removes the support of K3D and Plotly. The functions and
-methods below warn with a ``DeprecationWarning``. Plot with PyVista or Matplotlib
-instead.
+*Deprecated in 3.8, removed in 4.0.* The support of K3D and Plotly is removed, with the
+functions and methods below, the flags ``__hask3d__`` and ``__hasplotly__`` of
+``sigmaepsilon.mesh.config``, and the backends ``"k3d"`` and ``"plotly"`` of ``plot``,
+which raise ``ValueError``. Plot with PyVista or Matplotlib instead.
 
 .. list-table::
    :header-rows: 1
@@ -559,7 +560,7 @@ instead.
      - ``mesh.pvplot(...)``, or ``triplot_mpl_mesh`` and ``triplot_mpl_data`` of
        ``sigmaepsilon.mesh.plotting`` for triangles with Matplotlib
    * - ``line_mesh.plot()``, ``line_mesh.plot(backend="plotly")``
-     - ``line_mesh.plot(backend="pyvista")``
+     - ``line_mesh.plot()`` (PyVista), or ``line_mesh.plot(backend="matplotlib")``
 
 In 3.8, ``LineData.plot`` plots with Plotly by default and warns with a
 ``FutureWarning`` without a backend. From 4.0 on the default backend is PyVista, as for

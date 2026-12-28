@@ -7,7 +7,6 @@ from .registry import (
     register_preset,
     presets,
 )
-from .k3dplot import k3dplot
 from .mpl import (
     triplot_mpl_hinton,
     triplot_mpl_mesh,
@@ -15,12 +14,6 @@ from .mpl import (
     parallel_mpl,
     aligned_parallel_mpl,
     decorate_mpl_ax,
-)
-from .plotly import (
-    scatter_lines_plotly,
-    scatter_points_plotly,
-    plot_lines_plotly,
-    triplot_plotly,
 )
 
 __all__ = [
@@ -37,9 +30,4 @@ __all__ = [
     "parallel_mpl",
     "aligned_parallel_mpl",
     "decorate_mpl_ax",
-    "scatter_lines_plotly",
-    "scatter_points_plotly",
-    "plot_lines_plotly",
-    "triplot_plotly",
-    "k3dplot",
 ]

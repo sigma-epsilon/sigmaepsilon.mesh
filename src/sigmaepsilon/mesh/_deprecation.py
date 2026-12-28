@@ -21,8 +21,6 @@ __all__ = [
     "RenamedProperty",
     "warn_change",
     "caller_stacklevel",
-    "warn_removed_plotting",
-    "called_by_package",
 ]
 
 _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__)) + os.sep
@@ -90,37 +88,6 @@ def caller_stacklevel() -> int:
         frame = frame.f_back
         level += 1
     return level
-
-
-def called_by_package() -> bool:
-    """
-    Returns `True` if the function that calls this one was called by the package
-    itself, e.g. by a copy that sets the items of a mesh again.
-    """
-    return sys._getframe(2).f_code.co_filename.startswith(_PACKAGE_DIR)
-
-
-def warn_removed_plotting(old: str, library: str) -> None:
-    """
-    Warns about a function of the K3D or Plotly support, which is removed in 4.0, if
-    it is called from outside of the package. To be called from that function.
-
-    Parameters
-    ----------
-    old: str
-        The name of the function.
-    library: str
-        ``"K3D"`` or ``"Plotly"``.
-    """
-    if sys._getframe(2).f_code.co_filename.startswith(_PACKAGE_DIR):
-        return  # e.g. a method that delegates to a function that warns already
-    warnings.warn(
-        f"`{old}` is deprecated with the support of {library}; it is removed in "
-        f"{REMOVED_IN}. Plot with PyVista (`PolyData.pvplot`) or Matplotlib "
-        f"instead. See {MIGRATION_GUIDE}.",
-        DeprecationWarning,
-        stacklevel=caller_stacklevel(),
-    )
 
 
 def deprecated_names(

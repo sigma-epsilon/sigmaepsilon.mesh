@@ -11,7 +11,6 @@ from sigmaepsilon.mesh.utils.space import frames_of_lines, frames_of_surfaces
 from sigmaepsilon.math import minmax
 
 import numpy as np
-from k3d.colormaps import matplotlib_color_maps
 import pyvista
 from pyvista import themes
 
@@ -185,44 +184,11 @@ class TestPolyDataPlot(unittest.TestCase):
             return_plotter=True,
         )
 
-    def test_k3d(self):
+    def test_k3d_is_removed(self):
         mesh: PolyData = self.mesh
-
-        mesh["lines", "L2"].config.style.backend_options["k3d"] = {
-            "color": "red",
-            "width": 0.2,
-        }
-        mesh["surfaces", "Q4"].config.style.backend_options["k3d"] = {
-            "color": "yellow",
-            "opacity": 0.3,
-        }
-        mesh["bodies", "H8"].config.style.backend_options["k3d"] = {
-            "color": "cyan",
-            "opacity": 1.0,
-        }
-
-        with pytest.warns(DeprecationWarning, match="PolyData.k3dplot"):
-            _ = mesh["lines", "L2"].k3dplot(menu_visibility=False)
-        with pytest.warns(DeprecationWarning, match="PolyData.k3dplot"):
-            _ = mesh.k3dplot(menu_visibility=False)
-        with pytest.warns(DeprecationWarning, match="PolyData.to_k3d"):
-            _ = mesh.to_k3d()
-
-        mesh["lines", "L2"].celldata["scalars"] = 100 * np.random.rand(len(self.cdL2))
-        mesh["surfaces", "Q4"].celldata["scalars"] = 100 * np.random.rand(len(self.cdQ4))
-        mesh["bodies", "H8"].celldata["scalars"] = 100 * np.random.rand(len(self.cdH8))
-        scalars = mesh.pointdata.pull("scalars")
-
-        cmap = matplotlib_color_maps.Jet
-        with pytest.warns(DeprecationWarning, match='backend="k3d"'):
-            _ = mesh.plot(
-                backend="k3d",
-                scalars=scalars,
-                menu_visibility=False,
-                cmap=cmap,
-                notebook=True,
-            )
-
+        assert not hasattr(mesh, "k3dplot") and not hasattr(mesh, "to_k3d")
+        with pytest.raises(ValueError, match="no plotting backend 'k3d'"):
+            mesh.plot(backend="k3d")
 
 if __name__ == "__main__":
     unittest.main()

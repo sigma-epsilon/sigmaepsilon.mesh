@@ -30,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - `PolyData._init_config_`, `PolyData._get_config_`, `PolyData._pv_config_key_`, `PolyData._k3d_config_key_` and `LineData._init_config_`. The defaults of `LineData` for PyVista (black lines, 10 pixels wide, drawn as tubes) are a preset for 1d cells.
-- The `config_key` keyword of `pvplot`, `PolyData.plot`, `to_k3d` and `k3dplot`. The options for K3D are backend options, `config.style.backend_options["k3d"]`.
+- The `config_key` keyword of `pvplot` and `PolyData.plot`.
+- The support of K3D and Plotly, deprecated in 3.8: `PolyData.k3dplot`, `PolyData.to_k3d`, `sigmaepsilon.mesh.to_k3d`, `sigmaepsilon.mesh.io.to_k3d`, `sigmaepsilon.mesh.plotting.k3dplot`, the module `sigmaepsilon.mesh.plotting.plotly` with `plot_lines_plotly`, `scatter_lines_plotly`, `scatter_points_plotly` and `triplot_plotly`, `LineData.__plot_plotly__`, the backends `"k3d"` and `"plotly"` of `plot` (which raise a `ValueError`), and the flags `__hask3d__` and `__hasplotly__` of `sigmaepsilon.mesh.config`. K3D, Plotly and `sphinx-plotly-directive` are no longer in the dependency groups. The plotting notebook shows PyVista and Matplotlib.
 
 ### Fixed
 

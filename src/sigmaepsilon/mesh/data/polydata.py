@@ -40,7 +40,6 @@ from ..typing import (
 )
 
 from .._deprecation import (
-    warn_removed_plotting,
     DeprecatedClassAttribute,
     caller_stacklevel,
     renamed_keyword,
@@ -79,7 +78,7 @@ from ..utils.topology import (
     cells_at_nodes,
 )
 from ..helpers import importers, exporters, plotters
-from ..config import __hasvtk__, __haspyvista__, __hask3d__, __hasmatplotlib__
+from ..config import __hasvtk__, __haspyvista__, __hasmatplotlib__
 
 VectorLike = Union[Vector, ndarray]
 
@@ -2454,54 +2453,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
                 self, deepcopy=deepcopy, multiblock=multiblock, scalars=scalars
             )
 
-    if __hask3d__:
-        import k3d
-
-        def to_k3d(self, *args, **kwargs) -> k3d.Plot:
-            """
-            Returns the mesh as a k3d mesh object. All arguments are forwarded to
-            :func:~`sigmaepsilon.mesh.io.to_k3d.to_k3d`, refer to its documentation
-            for the details.
-
-            :: warning:
-                Calling this method raises a UserWarning inside the `traittypes`
-                package saying "Given trait value dtype 'float32' does not match
-                required type 'float32'." However, plotting seems to be fine.
-
-            Returns
-            -------
-            k3d.Plot
-                A K3D Plot Widget, which is a result of a call to `k3d.plot`.
-            """
-            warn_removed_plotting("PolyData.to_k3d", "K3D")
-            exporter: Callable = exporters["k3d"]
-            return exporter(self, *args, **kwargs)
-
-        def k3dplot(self, *args, **kwargs) -> k3d.Plot:
-            """
-            Convenience function for plotting the mesh using K3D. All arguments are
-            forwarded to :func:~`sigmaepsilon.mesh.plotting.k3dplot.k3dplot`, refer the
-            documentation of this function for the details.
-
-            .. warning::
-                During this call there is a UserWarning saying 'Given trait value dtype
-                "float32" does not match required type "float32"'. Although this is weird,
-                plotting seems to be just fine.
-
-            Returns
-            -------
-            k3d.Plot
-                A K3D Plot Widget, which is a result of a call to `k3d.plot`.
-
-            See Also
-            --------
-            :func:`to_k3d`
-            :func:`k3d.plot`
-            """
-            warn_removed_plotting("PolyData.k3dplot", "K3D")
-            plotter: Callable = plotters["k3d"]
-            return plotter(self, *args, **kwargs)
-
     if __haspyvista__:
         import pyvista as pv
 
@@ -2585,9 +2536,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         # pylint: disable=import-outside-toplevel  # `plotting` imports `data`
         from ..plotting.registry import choose_backend
 
-        if isinstance(backend, str) and backend.lower() == "k3d":
-            warn_removed_plotting('PolyData.plot(backend="k3d")', "K3D")
-            return self.k3dplot(**kwargs)
         chosen = choose_backend(self, backend)
         if chosen.name == "pyvista":
             kwargs["notebook"] = notebook
