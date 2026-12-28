@@ -958,31 +958,56 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         """
         Returns the thicknesses of the cells. Only for 2d cells.
 
-        Without a thickness, a thickness of 1.0 is returned for each cell with a
-        `FutureWarning`; from 4.0 on it raises a `ValueError`.
+        The thickness is read from the cells, then from the attribute `t` of the
+        configuration of their block (`block.config.attrs.t`), which cascades from
+        the blocks above. Without a thickness, it raises a `ValueError`.
+
+        Example
+        -------
+        >>> from sigmaepsilon.mesh import PolyData, PointData
+        >>> from sigmaepsilon.mesh.cells import Q4
+        >>> from sigmaepsilon.mesh.grid import grid
+        >>> coords, topo = grid(size=(1, 1), shape=(2, 2), eshape="Q4")
+        >>> mesh = PolyData(pointdata=PointData(x=coords))
+        >>> mesh["plate"] = PolyData(celldata=Q4(topology=topo))
+        >>> mesh.config.attrs.t = 0.012
+        >>> mesh["plate"].celldata.thickness()
+        array([0.012, 0.012, 0.012, 0.012])
         """
         if self.Geometry.number_of_spatial_dimensions == 2:
-            if self.has_thickness:
-                t = self.t
-            else:
-                self._warn_missing_input_("t", "thickness")
-                t = np.ones(len(self), dtype=float)
-            return t
+            return self._volume_input_("t", "thickness")
         else:
             raise NotImplementedError("This is only for 2d cells")
 
-    def _warn_missing_input_(self, name: str, what: str) -> None:
+    def _volume_input_value_(self, name: str) -> ndarray | NoneType:
+        """
+        The values of a volume input (`t` of 2d cells, `A` of 1d cells): the field
+        of the cells, else the attribute of the configuration, which cascades, or
+        ``None`` if neither is set.
+        """
+        if self._store.has_value(name, True):
+            return getattr(self, name)
+        container = self.__dict__.get("_container")
+        if container is None:
+            return None
+        value = container._resolved_attr_(name)
+        if value is None:
+            return None
+        return np.full(len(self), value, dtype=float)
+
+    def _volume_input_(self, name: str, what: str) -> ndarray:
+        values = self._volume_input_value_(name)
+        if values is not None:
+            return values
         container = self.__dict__.get("_container")
         address = None if container is None else container.address
         where = f"block {list(address)}" if address else "the root block"
         if container is None:
             where = "a block outside of a mesh"
-        warn_change(
-            f"The {self.label} cells of {where} have no {what} {name!r}; it counts "
-            f"as 1.0 until 4.0, and raises a ValueError from 4.0 on. Set it on the "
-            f"cells, e.g. `cells.{name} = 1.0`",
-            FutureWarning,
-            stacklevel=caller_stacklevel(),
+        raise ValueError(
+            f"The {self.label} cells of {where} have no {what} {name!r}. Set it on "
+            f"the cells, e.g. `cells.{name} = 1.0`, or on the configuration of their "
+            f"block or of a block above it, e.g. `block.config.attrs.{name} = 1.0`."
         )
 
     def length(self) -> float:
@@ -1022,17 +1047,14 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
 
         Note
         ----
-        For 1d cells, the cross sectional areas `A` are returned. Without them, an
-        area of 1.0 is returned for each cell with a `FutureWarning`; from 4.0 on it
-        raises a `ValueError`.
+        For 1d cells, the cross-sectional areas `A` are returned: from the cells, or
+        from the attribute `A` of the configuration of their block
+        (`block.config.attrs.A`), which cascades from the blocks above. Without
+        them, it raises a `ValueError`.
         """
         NDIM: int = self.Geometry.number_of_spatial_dimensions
         if NDIM == 1:
-            if self.has_areas:
-                return self.A
-            else:
-                self._warn_missing_input_("A", "cross-sectional area")
-                return np.ones((len(self)))
+            return self._volume_input_("A", "cross-sectional area")
         elif NDIM == 2:
             coords = self.source_coords()
             topo = self.topology().to_numpy()
@@ -1080,9 +1102,8 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         thickness or the cross-sectional area is missing, without a warning.
         """
         NDIM: int = self.Geometry.number_of_spatial_dimensions
-        missing = (NDIM == 1 and not self.has_areas) or (
-            NDIM == 2 and not self.has_thickness
-        )
+        name = {1: "A", 2: "t"}.get(NDIM)
+        missing = name is not None and self._volume_input_value_(name) is None
         return self.measures() if missing else self.volumes()
 
     def source_points(self) -> PointCloud:

@@ -16,13 +16,6 @@ class LineData(PolyData):
 
     label = "LineData"
 
-    def _init_config_(self):
-        super()._init_config_()
-        key = self.__class__._pv_config_key_
-        self.config[key]["color"] = "k"
-        self.config[key]["line_width"] = 10
-        self.config[key]["render_lines_as_tubes"] = True
-
     def __plot_plotly__(self, *, scalars=None, fig=None, **kwargs):
         """
         Plots collections of lines and data provided on the nodes using `plotly`.

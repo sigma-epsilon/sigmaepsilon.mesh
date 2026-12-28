@@ -422,7 +422,9 @@ method of its own with the decorator ``sigmaepsilon.mesh.data.cascade.cascade``.
 
 A 2d cell without a thickness ``t`` and a 1d cell without a cross-sectional area
 ``A`` count as 1.0 in a volume, with a ``FutureWarning``; from 4.0 on ``volumes()``
-raises ``ValueError``. Give them to the cells, ``L2(topology=..., A=0.01)``. The
+raises ``ValueError``. Give them to the cells, ``L2(topology=..., A=0.01)``, or, from
+4.0 on, to the configuration of their block or of a block above it,
+``mesh["Frame"].config.attrs.A = 0.01`` (see `Configuration of a block`_). The
 default weights of ``pull`` and ``nodal_distribution_factors`` use the length or
 the area of these cells, without a warning.
 
@@ -460,11 +462,74 @@ points kept their own frame.
    * - ``PolyData(pd, cd, frame=frame)``
      - ``PolyData(PointData(x=coords, frame=frame), cd)``
    * - ``mesh["Solids"]["material"] = "steel"``
-     - keep it in the configuration of the block, ``mesh["Solids"].config``
+     - an attribute of the block, ``mesh["Solids"].config.attrs.material = "steel"``
+       (4.0), or the metadata of another tool, ``mesh["Solids"].config.meta["tool"]``
    * - ``mesh["Solids"]["density"] = values``, one value per cell
      - ``mesh["Solids"].celldata.data["density"] = values``
 
-The configuration of a block changes in 4.0, see the changelog of 4.0.
+The configuration of a block changes in 4.0, see `Configuration of a block`_.
+
+
+Configuration of a block
+========================
+
+*Changed in 4.0, without a transition.* ``block.config`` is a pydantic model, an
+instance of the ``config_class`` of the class of the block, instead of a ``DeepDict``
+of plotting settings. It has three parts:
+
+- ``config.attrs``: the attributes of the block, e.g. ``material``, ``name``, the
+  thickness ``t`` of 2d cells and the cross-sectional area ``A`` of 1d cells. The
+  attributes ``material``, ``t`` and ``A`` cascade: a block that doesn't set them takes
+  them from the nearest block above it. Undeclared keys are allowed, with JSON values,
+  and don't cascade.
+- ``config.style``: how the block looks, for every backend. Every property cascades,
+  and an unknown name raises. ``config.backend_styles[backend]`` overrides properties
+  for one backend, ``config.named_styles[name]`` holds alternative styles, and
+  ``config.style.backend_options[backend]`` holds keyword arguments passed to one
+  backend as they are.
+- ``config.meta``: the metadata of other tools, namespaced by tool, never read by the
+  library.
+
+The configuration holds only the values set on the block; ``block.resolved_attrs()``
+and ``block.resolved_style(backend)`` return them together with what the blocks above
+set. The defaults of the backends for a kind of cells, e.g. lines drawn as black tubes
+by PyVista, are presets of ``sigmaepsilon.mesh.plotting``, changed with
+``presets("pyvista", dim=1)``; ``LineData`` no longer writes them into every block.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``block.config["pyvista", "plot", "color"] = "red"``,
+       ``block.config[PolyData._pv_config_key_]["color"] = "red"``
+     - ``block.config.style.color = "red"``
+   * - ``"line_width"``, ``"render_lines_as_tubes"``, ``"show_edges"``,
+       ``"edge_color"``, ``"opacity"``, ``"cmap"``, ``"point_size"``
+     - ``line_width`` (1d cells) or ``edge_width`` (the edges of 2d and 3d cells),
+       ``tube``, ``show_edges``, ``edge_color``, ``opacity``, ``cmap``, ``point_size``
+       of ``config.style``
+   * - other keyword arguments of PyVista, e.g. ``"scalars"``, ``"label"``,
+       ``"style"``
+     - ``block.config.style.backend_options["pyvista"] = {"label": "beams"}``
+   * - ``mesh.pvplot(config_key=("pyvista", "plot"))``
+     - ``mesh.pvplot()``, which uses the style of the blocks
+   * - several configurations, ``config["A", ...]`` and ``config["B", ...]``, chosen
+       with ``config_key=["B"]``
+     - ``block.config.named_styles["B"] = Style(line_width=3)``, chosen with
+       ``mesh.pvplot(style="B")``
+   * - ``pvplot(style="wireframe")``, the representation of PyVista
+     - ``block.config.style.backend_options["pyvista"] = {"style": "wireframe"}``;
+       ``style`` names a named style
+   * - ``block.config["k3d", "plot", ...]``
+     - ``block.config.style.backend_options["k3d"] = {...}``, until the support of
+       K3D is removed
+   * - ``_init_config_`` of a subclass
+     - a preset, ``register_preset("pyvista", celltype="MyCell", style=Style(...))``,
+       or a ``config_class`` with models of its own
+
+The configuration is copied and pickled with the block. A pickle of 3.x loads with an
+empty configuration.
 
 
 Plotting with K3D and Plotly

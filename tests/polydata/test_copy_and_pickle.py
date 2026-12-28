@@ -30,9 +30,6 @@ ROUND_TRIPS = {
     },
 }
 
-KEY = PolyData._pv_config_key_
-
-
 @pytest.fixture(params=ROUND_TRIPS.values(), ids=ROUND_TRIPS.keys())
 def round_trip(request):
     return request.param
@@ -59,7 +56,8 @@ def mesh() -> PolyData:
 
     beams = L2(topology=np.array([[0, 4], [4, 8], [2, 6]]), A=np.array([1.0, 2.0, 3.0]))
     mesh["parts", "beams"] = LineData(beams)
-    mesh["parts", "beams"].config[KEY]["color"] = "red"
+    mesh["parts", "beams"].config.style.color = "red"
+    mesh["parts"].config.attrs.t = 0.01
 
     x, triangles, _ = triangulate(size=(8, 6), shape=(3, 3))
     mesh["plate"] = TriMesh(
@@ -99,6 +97,7 @@ def assert_same_mesh(a: PolyData, b: PolyData):
         assert x.address == y.address
         assert x.celltype is y.celltype
         assert x.config == y.config
+        assert x.config.local_values() == y.config.local_values()
 
         assert (x.pointdata is None) == (y.pointdata is None)
         if x.pointdata is not None:
@@ -144,7 +143,7 @@ def test_copy_is_independent(mesh: PolyData, round_trip):
     result.pointdata["temperature"] = np.zeros(12)
     result["parts", "solids"].celldata["density"] = np.zeros(2)
     result["parts"]["material"]["name"] = "timber"
-    result["parts", "beams"].config[KEY]["color"] = "blue"
+    result["parts", "beams"].config.style.color = "blue"
     del result["plate"]
     with pytest.warns(DeprecationWarning, match="removed in 4.0"):
         result.rotate("Space", [0, 0, 1.0], "XYZ")
@@ -155,7 +154,7 @@ def test_copy_is_independent(mesh: PolyData, round_trip):
     assert np.array_equal(mesh.pointdata["temperature"], np.arange(12))
     assert np.array_equal(mesh["parts", "solids"].celldata["density"], [1, 2])
     assert mesh["parts"]["material"] == {"name": "steel"}
-    assert mesh["parts", "beams"].config[KEY]["color"] == "red"
+    assert mesh["parts", "beams"].config.style.color == "red"
     assert "plate" in mesh
 
 

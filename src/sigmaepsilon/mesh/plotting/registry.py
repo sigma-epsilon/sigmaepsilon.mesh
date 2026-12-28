@@ -46,6 +46,7 @@ __all__ = [
     "register_backend",
     "backends",
     "get_backend",
+    "default_backend",
     "register_renderer",
     "find_renderer",
     "register_preset",
@@ -147,6 +148,20 @@ def get_backend(name: str) -> Backend:
         raise ValueError(
             f"There is no plotting backend {name!r}; the backends are {known}."
         ) from None
+
+
+def default_backend() -> str:
+    """
+    Returns the backend a plot uses if none is named: PyVista, or matplotlib if
+    PyVista isn't installed.
+
+    Example
+    -------
+    >>> from sigmaepsilon.mesh.plotting.registry import default_backend
+    >>> default_backend()
+    'pyvista'
+    """
+    return "pyvista" if _backends["pyvista"].available else "matplotlib"
 
 
 def _key(celltype: str | NoneType, dim: int | NoneType) -> Key:

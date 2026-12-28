@@ -17,8 +17,10 @@ pytestmark = pytest.mark.audit("2.9")
 
 def test_per_cell_results_have_a_row_for_every_cell(mixed_mesh: PolyData):
     assert len(mixed_mesh.id) == 9
-    with pytest.warns(FutureWarning, match="'A'"):  # the beams have no `A`
-        assert len(mixed_mesh.volumes()) == 9
+    with pytest.raises(ValueError, match="'A'"):  # the beams have no `A`
+        mixed_mesh.volumes()
+    mixed_mesh.config.attrs.A = 0.01
+    assert len(mixed_mesh.volumes()) == 9
     areas = mixed_mesh.areas()
     assert len(areas) == 9
     # neither the H8 nor the L2 cells have a surface area
@@ -36,10 +38,10 @@ def test_ragged_topology_gives_ragged_cell_coordinates(mixed_mesh: PolyData):
     assert np.allclose(coords.flatten(), mixed_mesh.coords()[topology.flatten()])
 
 
-def test_volume_warns_about_beams_without_cross_section(mixed_mesh: PolyData):
+def test_volume_raises_for_beams_without_cross_section(mixed_mesh: PolyData):
     assert mixed_mesh["Solids"].volume() == pytest.approx(2.0)
-    with pytest.warns(FutureWarning, match=r"\['Beams'\].*'A'"):
-        assert mixed_mesh["Beams"].volume() == pytest.approx(7.0)
+    with pytest.raises(ValueError, match=r"\['Beams'\].*'A'"):
+        mixed_mesh["Beams"].volume()
     mixed_mesh["Beams"].celldata.A = 0.01
     assert mixed_mesh.volume() == pytest.approx(2.07)
 

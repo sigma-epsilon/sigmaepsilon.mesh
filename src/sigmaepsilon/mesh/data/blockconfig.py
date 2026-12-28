@@ -300,6 +300,20 @@ class Style(_LocalValues):
         super().__pydantic_init_subclass__(**kwargs)
         cls._check_declared_once()
 
+    @classmethod
+    def properties(cls) -> frozenset[str]:
+        """
+        Returns the names of the properties of the style, all fields but the
+        backend options.
+
+        Example
+        -------
+        >>> from sigmaepsilon.mesh.data.blockconfig import Style
+        >>> "line_width" in Style.properties(), "backend_options" in Style.properties()
+        (True, False)
+        """
+        return frozenset(_model_fields(cls)) - {"backend_options"}
+
 
 class BlockConfig(_LocalValues):
     """

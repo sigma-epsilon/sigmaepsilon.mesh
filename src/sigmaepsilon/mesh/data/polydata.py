@@ -48,7 +48,7 @@ from .._deprecation import (
     warn_deprecated,
 )
 from ._state import deepcopy_from_state
-from .blockconfig import BlockConfig
+from .blockconfig import Attrs, BlockConfig, Style
 from .cascade import cascade, jagged_rows
 from .pointdata import PointData
 from .registry import containers
@@ -136,6 +136,10 @@ def _warn_rotation(name: str) -> None:
     )
 
 
+# the representations of PyVista, which used to be set with the keyword `style`
+_PYVISTA_REPRESENTATIONS = ("surface", "wireframe", "points", "points_gaussian")
+
+
 class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
     """
     A class to handle complex polygonal meshes.
@@ -213,8 +217,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
     _point_class_ = DeprecatedClassAttribute("pointdata_class")
     _point_array_class_ = DeprecatedClassAttribute("pointdata_class.pointcloud_class")
     _frame_class_ = CartesianFrame
-    _pv_config_key_ = ("pv", "default")
-    _k3d_config_key_ = ("k3d", "default")
 
     def __init_subclass__(cls, **kwargs) -> NoneType:
         super().__init_subclass__(**kwargs)
@@ -256,12 +258,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         # `DeepDict.__init__` comes later, but the ids can be read before it,
         # e.g. by `isinstance` against a protocol on Python 3.10
         self._locked = None
-        self._config = None
+        self._config = self.config_class()
         self._cid2bid = None  # maps cell indices to block indices
         self._bid2b = None  # maps block indices to block addresses
         self._pointdata = None
         self._celldata = None
-        self._init_config_()
 
         self._cache_ = {}  # results computed while the mesh is locked
 
@@ -302,6 +303,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._locked = None
         self._name = state["name"]
         self.__dict__.update(state["attributes"])
+        if not isinstance(self.__dict__.get("_config"), BlockConfig):
+            # the configuration of 3.x, a `DeepDict`, has no counterpart in 4.0
+            self._config = self.config_class()
         # index managers of 3.7, the ids are computed since 3.8
         self.__dict__.pop("_point_index_manager", None)
         self.__dict__.pop("_cell_index_manager", None)
@@ -331,6 +335,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
     def __copy__(self: PolyDataT) -> PolyDataT:
         result = type(self)()
+        result.config = self.config.model_copy(deep=True)
 
         # self
         if self.pointdata is not None:
@@ -355,6 +360,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             if len(addr) > l0:
                 # mesh object
                 b_result = PolyData(b.pointdata, b.celldata)
+                b_result.config = b.config.model_copy(deep=True)
                 result[addr[l0:]] = b_result
 
                 # other data
@@ -751,40 +757,192 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         return ak_pd.to_list(), ak_cd.to_list()
 
     @property
-    def config(self) -> DeepDict:
+    def config(self) -> BlockConfig:
         """
-        Returns the configuration object.
+        Returns the configuration of the block, an instance of the `config_class` of
+        its class: its attributes (`attrs`), its style (`style`, `backend_styles`,
+        `named_styles`) and the metadata of other tools (`meta`).
 
-        Returns
-        -------
-        :class:`linkeddeepdict.LinkedDeepDict`
-            The configuration object.
+        The configuration holds only the values set on this block. The values that
+        cascade are resolved by :meth:`resolved_attrs` and :meth:`resolved_style`.
 
         Example
         -------
-        >>> from sigmaepsilon.mesh.downloads import download_stand
-        >>> mesh = download_stand(read=True)
-
-        To set configuration values related to plotting with `pyVista`,
-        do the following:
-
-        >>> mesh.config['pyvista', 'plot', 'color'] = 'red'
-        >>> mesh.config['pyvista', 'plot', 'style'] = 'wireframe'
-
-        Then, when it comes to plotting, you can specify your configuration
-        with the `config_key` keyword argument:
-
-        >>> mesh.pvplot(config_key=('pyvista', 'plot'))  # doctest: +SKIP
-
-        This way, you can store several different configurations for
-        different scenarios.
+        >>> from sigmaepsilon.mesh import PolyData
+        >>> from sigmaepsilon.mesh.data import Style
+        >>> mesh = PolyData()
+        >>> mesh["A"] = PolyData()
+        >>> mesh.config.attrs.material = "steel"
+        >>> mesh.config.style.opacity = 0.5
+        >>> mesh.config.backend_styles["matplotlib"] = Style(line_width=1.0)
+        >>> mesh.config.meta["axisvm"] = {"domain_id": 12}
+        >>> mesh["A"].resolved_attrs().material
+        'steel'
+        >>> mesh["A"].config.local_values()
+        {}
         """
         return self._config
 
-    def _init_config_(self):
-        self._config = DeepDict()
-        key = self.__class__._pv_config_key_
-        self.config[key]["show_edges"] = True
+    @config.setter
+    def config(self, value: BlockConfig | dict) -> None:
+        if not isinstance(value, self.config_class):
+            if isinstance(value, BlockConfig):
+                value = value.local_values()
+            value = self.config_class.model_validate(value)
+        self._config = value
+
+    def _config_chain_(self) -> Iterator["PolyData"]:
+        """The block itself, then the blocks above it, up to the root."""
+        block = self
+        while isinstance(block, PolyData):
+            yield block
+            block = block.parent
+
+    def _resolved_attr_(self, name: str) -> Any:
+        """
+        Returns the resolved value of one attribute: the value set on the block, or
+        for an attribute that cascades, the value set on the nearest block above it,
+        or the default.
+        """
+        attrs = self.config.attrs
+        if name in type(attrs).cascading():
+            for block in self._config_chain_():
+                other = block.config.attrs
+                if name in other.model_fields_set and name in type(other).cascading():
+                    return getattr(other, name)
+        return attrs.get(name)
+
+    def _check_named_style_(self, name: str) -> NoneType:
+        """
+        Raises a `KeyError` if no block of the subtree, nor a block above it, has the
+        named style `name`.
+        """
+        if name == "default":
+            return
+        blocks = [*self.blocks(inclusive=True, deep=True), *self._config_chain_()]
+        if any(name in block.config.named_styles for block in blocks):
+            return
+        hint = ""
+        if name in _PYVISTA_REPRESENTATIONS:
+            hint = (
+                "; the representation of PyVista is a backend option, e.g. "
+                f"`config.style.backend_options['pyvista'] = {{'style': {name!r}}}`"
+            )
+        raise KeyError(f"No block of the mesh has a named style {name!r}{hint}")
+
+    def resolved_attrs(self) -> Attrs:
+        """
+        Returns a new instance of the attributes of the block, with the values that
+        cascade resolved: the attributes marked with `Cascade()` that the block
+        doesn't set are taken from the nearest block above it that sets them. The
+        other attributes and the undeclared keys are those of the block.
+
+        Example
+        -------
+        >>> from sigmaepsilon.mesh import PolyData
+        >>> mesh = PolyData()
+        >>> mesh["A"] = PolyData()
+        >>> mesh.config.attrs.material = "steel"
+        >>> mesh.config.attrs.name = "bridge"
+        >>> attrs = mesh["A"].resolved_attrs()
+        >>> attrs.material, attrs.name
+        ('steel', None)
+        >>> mesh["A"].config.attrs.material = None
+        >>> mesh["A"].resolved_attrs().material is None
+        True
+        """
+        attrs = self.config.attrs
+        values = attrs.local_values()
+        ancestors = list(self._config_chain_())[1:]
+        for name in type(attrs).cascading() - values.keys():
+            for block in ancestors:
+                other = block.config.attrs
+                if name in other.model_fields_set and name in type(other).cascading():
+                    values[name] = getattr(other, name)
+                    break
+        return type(attrs).model_validate(deepcopy(values))
+
+    def resolved_style(
+        self, backend: str | NoneType = None, name: str = "default"
+    ) -> Style:
+        """
+        Returns a new instance of the style of the block, resolved for a backend.
+
+        Each property is looked up, and the first value set wins:
+
+        1. with a `name` other than ``"default"``, in the named style `name` of the
+           block, then of each block above it (a block without it is resolved as
+           with the default style);
+        2. on the block itself, in `backend_styles[backend]`, then in `style`;
+        3. on each block above it, up to the root, in the same order;
+        4. in the preset of the backend for the cells of the block;
+        5. in the default of the style.
+
+        The backend options are merged per option in the same order.
+
+        Parameters
+        ----------
+        backend: str, Optional
+            The plotting backend. The default is the backend a plot uses by default.
+        name: str, Optional
+            The name of a named style. Default is ``"default"``, the style of the
+            block.
+
+        Example
+        -------
+        >>> from sigmaepsilon.mesh import PolyData
+        >>> from sigmaepsilon.mesh.data import Style
+        >>> mesh = PolyData()
+        >>> mesh["A"] = PolyData()
+        >>> mesh.config.style.color = "red"
+        >>> mesh.config.backend_styles["matplotlib"] = Style(line_width=1.0)
+        >>> mesh["A"].config.style.line_width = 3.0
+        >>> mesh["A"].resolved_style("matplotlib").line_width
+        3.0
+        >>> mesh["A"].resolved_style("matplotlib").color
+        'red'
+        """
+        # pylint: disable=import-outside-toplevel  # `plotting` imports `data`
+        from ..plotting.registry import default_backend, get_backend, preset_values
+
+        if backend is None:
+            backend = default_backend()
+        else:
+            get_backend(backend)
+        style_class = type(self.config.style)
+        properties = style_class.properties()
+        chain = list(self._config_chain_())
+
+        sources: list[dict] = []
+        if name != "default":
+            named = [
+                b.config.named_styles[name]
+                for b in chain
+                if name in b.config.named_styles
+            ]
+            sources.extend(style.local_values() for style in named)
+        for block in chain:
+            config = block.config
+            if backend in config.backend_styles:
+                sources.append(config.backend_styles[backend].local_values())
+            sources.append(config.style.local_values())
+        if self.celldata is not None:
+            sources.append(preset_values(backend, type(self.celldata)))
+
+        values: dict[str, Any] = {}
+        options: dict[str, dict[str, Any]] = {}
+        for source in sources:
+            for key, value in source.items():
+                if key == "backend_options":
+                    for target, target_options in value.items():
+                        merged = options.setdefault(target, {})
+                        for option, option_value in target_options.items():
+                            merged.setdefault(option, option_value)
+                elif key in properties:
+                    values.setdefault(key, value)
+        if options:
+            values["backend_options"] = options
+        return style_class.model_validate(deepcopy(values))
 
     @property
     def pim(self) -> IndexManager | NoneType:
@@ -2215,15 +2373,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
                 raise ValueError("'scalars' must be a string or a NumPy array")
         return res
 
-    def _get_config_(self, key: str) -> dict:
-        if key in self.config:
-            return self.config[key]
-        else:
-            if self.parent is not None:
-                return self.parent._get_config_(key)
-            else:
-                return {}
-
     if __hasvtk__:
         import vtk
 
@@ -2361,7 +2510,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         *,
         notebook: bool = False,
         backend: str = "pyvista",
-        config_key: str | NoneType = None,
+        style: str = "default",
         **kwargs,
     ) -> Any:
         """
@@ -2375,9 +2524,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         backend: str, Optional
             The backend to use. Valid options are 'k3d' and 'pyvista'.
             Default is 'pyvista'.
-        config_key: str, Optional
-            A configuration key if the block were configured previously.
-            Default is None.
+        style: str, Optional
+            The name of a named style of the blocks (`config.named_styles`). Default
+            is ``"default"``, the style of the blocks (`config.style`).
         **kwargs: dict, Optional
             Extra keyword arguments forwarded to the plotter function according
             to the selected backend.
@@ -2391,9 +2540,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         if backend == "k3d":
             warn_removed_plotting('PolyData.plot(backend="k3d")', "K3D")
         if notebook and backend == "k3d":
-            return self.k3dplot(config_key=config_key, **kwargs)
+            return self.k3dplot(**kwargs)
         elif backend == "pyvista":
-            return self.pvplot(notebook=notebook, config_key=config_key, **kwargs)
+            return self.pvplot(notebook=notebook, style=style, **kwargs)
 
     def __after_join_parent__(
         self, parent: DeepDict, key: Hashable | NoneType = None

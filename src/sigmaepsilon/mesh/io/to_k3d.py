@@ -30,7 +30,6 @@ else:
         *,
         scene: Optional[Union[k3d.Plot, None]] = None,
         deep: Optional[bool] = True,
-        config_key: Optional[Union[str, None]] = None,
         menu_visibility: Optional[bool] = True,
         cmap: Optional[Union[list, None]] = None,
         show_edges: Optional[bool] = True,
@@ -61,8 +60,6 @@ else:
             color_range = [scalars.min() - 1, scalars.max() + 1]
 
         k3dparams = dict(wireframe=False)
-        if config_key is None:
-            config_key = obj.__class__._k3d_config_key_
 
         cellblocks: Iterable[PolyData[PointData, CellData]] = obj.cellblocks(
             inclusive=True, deep=deep
@@ -71,8 +68,8 @@ else:
         for b in cellblocks:
             NDIM = b.celltype.Geometry.number_of_spatial_dimensions
             params = copy(k3dparams)
-            config = b._get_config_(config_key)
-            params.update(config)
+            style = b.resolved_style()
+            params.update(style.backend_options.get("k3d", {}))
 
             if "color" in params:
                 if isinstance(params["color"], str):

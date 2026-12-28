@@ -12,9 +12,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sigmaepsilon.mesh.data.Attrs`, `Style`, `BlockConfig` and `Cascade`: the pydantic models of the configuration of a block in 4.0, which holds its attributes (`attrs`), its style (`style`, `backend_styles`, `named_styles`) and the metadata of other tools (`meta`). The models validate values when they are set and keep only the values set on the block (`local_values()`, `is_set()`, `unset()`). `PolyData.config_class` names the model of a block class.
 - `sigmaepsilon.mesh.plotting.registry`: the registries of plotting backends (`pyvista`, `matplotlib`), renderers and presets. Renderers and presets are registered per backend for a cell type, by its label, or for the cells of a topological dimension, and the most specific one wins: the label, the labels of its bases, the dimension (per property for presets). Presets are settings of the session, changed in place with `presets(backend, dim=1).line_width = 0.8`. Packages register theirs in a module named by an entry point of the group `sigmaepsilon.mesh.renderers`. `Renderer`, `register_backend`, `register_renderer`, `register_preset` and `presets` are exported from `sigmaepsilon.mesh.plotting`.
 
+- `PolyData.resolved_attrs()` and `PolyData.resolved_style(backend=None, name="default")`: the attributes and the style of a block with what the blocks above it set. A style property is looked up in the named style, then on the block (the override for the backend, then the neutral style), then on each block above it, then in the preset of the backend for the cells, then in the default; the backend options are merged per option.
+- `sigmaepsilon.mesh.plotting.registry.default_backend()`: PyVista, or matplotlib if PyVista isn't installed.
+
 ### Changed
 
+- **Breaking:** `PolyData.config` is the block configuration, an instance of `config_class`, instead of a `DeepDict` of plotting settings. It holds only what is set on the block; a value set on a block reaches the blocks below it, property by property. It is copied and pickled with the block, and the configuration of a pickle of 3.x is dropped on load. See the migration guide.
+- **Breaking:** `pvplot` and `PolyData.plot` draw every block with its resolved style. `style` names a named style of the blocks instead of the representation of PyVista, which is a backend option (`config.style.backend_options["pyvista"] = {"style": "wireframe"}`); `show_edges` defaults to `None`, which leaves it to the style. The keywords of the call apply to every block, after the style.
+- **Breaking:** a 2d cell without a thickness `t` and a 1d cell without a cross-sectional area `A` raise a `ValueError` in `thickness()`, `areas()` and `volumes()` instead of counting as 1.0. The input falls back to the attribute of the same name of the configuration of the block, or of the nearest block above it that sets it (`mesh.config.attrs.t = 0.01`).
 - The minimum version of pydantic is 2.5.
+
+### Removed
+
+- `PolyData._init_config_`, `PolyData._get_config_`, `PolyData._pv_config_key_`, `PolyData._k3d_config_key_` and `LineData._init_config_`. The defaults of `LineData` for PyVista (black lines, 10 pixels wide, drawn as tubes) are a preset for 1d cells.
+- The `config_key` keyword of `pvplot`, `PolyData.plot`, `to_k3d` and `k3dplot`. The options for K3D are backend options, `config.style.backend_options["k3d"]`.
 
 ## [3.8.0]
 

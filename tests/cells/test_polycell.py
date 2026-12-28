@@ -1,6 +1,7 @@
 import unittest, doctest
 
 import numpy as np
+from sigmaepsilon.mesh.data import Style
 
 from sigmaepsilon.core.testing import SigmaEpsilonTestCase
 import sigmaepsilon.mesh
@@ -125,19 +126,19 @@ class TestPolyCell(SigmaEpsilonTestCase):
         # tetrahedra
         cdTET4 = TET4(topology=tTET4)
         mesh["tetra"] = PolyData(cdTET4)
-        mesh["tetra"].config["A", "color"] = "green"
+        mesh["tetra"].config.named_styles["A"] = Style(color="green")
 
         # hexahedra
         cdH8 = H8(topology=tH8)
         mesh["hex"] = PolyData(cdH8)
-        mesh["hex"].config["A", "color"] = "blue"
+        mesh["hex"].config.named_styles["A"] = Style(color="blue")
 
         # lines
         cdL2 = L2(topology=tL2)
         mesh["line"] = LineData(cdL2)
-        mesh["line"].config["A", "color"] = "red"
-        mesh["line"].config["A", "line_width"] = 3
-        mesh["line"].config["A", "render_lines_as_tubes"] = True
+        mesh["line"].config.named_styles["A"] = Style(
+            color="red", line_width=3, tube=True
+        )
 
         # finalize the mesh and lock the layout
         mesh.to_standard_form()
