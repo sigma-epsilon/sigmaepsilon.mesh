@@ -433,8 +433,10 @@ Keys
 ====
 
 *Changed in 3.8.* Reading a missing key of an unlocked mesh creates an empty block
-and warns with a ``FutureWarning``; from 4.0 on it raises ``KeyError``, so a typo is
-caught. Create nested blocks with a tuple key:
+and warns with a ``FutureWarning``. *Changed in 4.0.* It raises ``KeyError``, on a
+locked mesh too (``DeepDictLockedError`` before), and names close matches, e.g.
+``No block 'Solds' in the root (did you mean 'Solids'?)``. Create nested blocks with
+a tuple key:
 
 .. list-table::
    :header-rows: 1
@@ -449,8 +451,10 @@ Items
 =====
 
 *Changed in 3.8.* The items of a ``PolyData`` are blocks. In 3.x an item of another
-type is still stored, with a ``FutureWarning``; from 4.0 on it raises ``TypeError``.
-The same goes for keywords of the constructor that are not blocks. ``frame=`` is one of
+type is still stored, with a ``FutureWarning``. *Changed in 4.0.* It raises
+``TypeError``, and so do keywords of the constructor that are not blocks. A pickle of
+3.x is loaded without the items that are not blocks, with a ``UserWarning`` that
+names them. ``frame=`` is one of
 them: it never set a frame, it stored the frame as an item named ``'frame'``, so the
 points kept their own frame.
 

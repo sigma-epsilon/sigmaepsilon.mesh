@@ -17,6 +17,7 @@ from types import NoneType
 from collections import defaultdict
 import warnings
 import importlib
+from difflib import get_close_matches
 
 from numpy import ndarray
 import numpy as np
@@ -39,7 +40,6 @@ from ..typing import (
 )
 
 from .._deprecation import (
-    called_by_package,
     warn_removed_plotting,
     DeprecatedClassAttribute,
     caller_stacklevel,
@@ -276,7 +276,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             self.celldata.pointdata = self.pointdata
 
         for key, value in dict(*args, **kwargs).items():
-            _warn_if_not_a_block(key, value)
+            _check_block(key, value)
         super().__init__(*args, **kwargs)
 
         if self.celldata is not None:
@@ -318,8 +318,21 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             self.celldata.container = self
 
         # The items are set without the hooks of `DeepDict`, because those would
-        # generate new indices.
+        # generate new indices. Items of 3.x that are not blocks are left out.
+        dropped = [
+            key for key, value in state["items"] if not isinstance(value, PolyData)
+        ]
+        if dropped:
+            warnings.warn(
+                f"The items {dropped} of a pickled PolyData are not blocks and are "
+                "left out: from 4.0 on the items of a PolyData are blocks only. Keep "
+                "other data in `block.config.attrs` or `block.config.meta`",
+                UserWarning,
+                stacklevel=2,
+            )
         for key, value in state["items"]:
+            if key in dropped:
+                continue
             dict.__setitem__(self, key, value)
             if isinstance(value, DeepDict):
                 value._parent = self
@@ -344,10 +357,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         if self.celldata is not None:
             result.celldata = self.celldata
 
-        for k, v in self.items():
-            if not isinstance(v, PolyData):
-                result[k] = v
-
         for k, v in self.__dict__.items():
             if k not in result.__dict__:
                 setattr(result, k, v)
@@ -362,11 +371,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
                 b_result = PolyData(b.pointdata, b.celldata)
                 b_result.config = b.config.model_copy(deep=True)
                 result[addr[l0:]] = b_result
-
-                # other data
-                for k, v in b.items():
-                    if not isinstance(v, PolyData):
-                        b_result[k] = v
 
                 for k, v in b.__dict__.items():
                     if k not in b_result.__dict__:
@@ -392,22 +396,43 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         return deepcopy(self)
 
     def __getitem__(self: PolyDataT, key) -> PolyDataT:
-        if not self.locked and not isinstance(key, (list, tuple)):
+        """
+        Returns the block of a key, or of a tuple of keys for a nested block.
+
+        A missing key raises a :class:`KeyError` that names close matches. Nested
+        blocks are created in one step with a tuple key.
+
+        .. versionchanged:: 4.0.0
+            A missing key raises a :class:`KeyError` instead of creating a block.
+
+        Examples
+        --------
+        >>> from sigmaepsilon.mesh import PolyData
+        >>> mesh = PolyData()
+        >>> mesh["Solids", "Part1"] = PolyData()
+        >>> mesh["Solids"].address
+        ['Solids']
+        >>> mesh["Solds"]  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+        ...
+        KeyError: "No block 'Solds' in the root (did you mean 'Solids'?)..."
+        """
+        if not isinstance(key, (list, tuple)):
             plain = key.wrapped if isinstance(key, Key) else key
             if isinstance(plain, Hashable) and not dict.__contains__(self, plain):
-                warn_change(
-                    f"Reading the missing key {plain!r} of a PolyData creates a "
-                    "block; from 4.0 on it raises a KeyError. Create nested blocks "
-                    'with a tuple key, e.g. `mesh["A", "Part1"] = PolyData(...)`',
-                    FutureWarning,
-                    stacklevel=caller_stacklevel(),
-                )
+                raise KeyError(_missing_block_message(self, plain))
         return super().__getitem__(key)
 
     def __setitem__(self, key, value) -> NoneType:
-        if not isinstance(key, (list, tuple)) and not called_by_package():
-            # copies made by the package set the items again, they don't warn
-            _warn_if_not_a_block(key.wrapped if isinstance(key, Key) else key, value)
+        """
+        Sets a block, or a nested block with a tuple of keys, creating the blocks
+        between.
+
+        .. versionchanged:: 4.0.0
+            The items are blocks only, anything else raises a :class:`TypeError`.
+        """
+        if not isinstance(key, (list, tuple)):
+            _check_block(key.wrapped if isinstance(key, Key) else key, value)
         super().__setitem__(key, value)
 
     @property
@@ -2588,27 +2613,34 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 containers.register(PolyData)
 
 
-def _warn_if_not_a_block(key: Any, value: Any) -> None:
+def _check_block(key: Any, value: Any) -> None:
     if isinstance(value, PolyData):
         return
     if key == "frame" and isinstance(value, FrameLike):
-        warn_change(
-            "`frame` is not a keyword of PolyData: the frame is stored as an item "
-            "named 'frame', and the points keep their own frame. From 4.0 on the "
-            "items of a PolyData are blocks only, and other items raise a TypeError. "
-            "Give the frame to the points, e.g. `PointData(x=coords, frame=frame)`",
-            FutureWarning,
-            stacklevel=caller_stacklevel(),
+        raise TypeError(
+            "`frame` is not a keyword of PolyData, the items of a PolyData are "
+            "blocks only. Give the frame to the points, e.g. "
+            "`PointData(x=coords, frame=frame)`"
         )
-        return
-    warn_change(
+    raise TypeError(
         f"The item {key!r} of a PolyData is a {type(value).__name__}, not a "
-        "PolyData; from 4.0 on the items of a PolyData are blocks only, and other "
-        "items raise a TypeError. Keep other data in the configuration of the block "
-        "(`block.config`), and values per point or cell in `pointdata.data` or "
-        "`celldata.data`",
-        FutureWarning,
-        stacklevel=caller_stacklevel(),
+        "PolyData: the items of a PolyData are blocks only. Keep data of your own "
+        "in `block.config.attrs` (e.g. `block.config.attrs.material = 'steel'`), "
+        "data of other tools in `block.config.meta`, and values per point or cell "
+        "in `pointdata.data` or `celldata.data`"
+    )
+
+
+def _missing_block_message(block: PolyData, key: Hashable) -> str:
+    message = f"No block {key!r} in {_block_name(block)}"
+    names = [k for k in dict.keys(block) if isinstance(k, str)]
+    if isinstance(key, str):
+        close = get_close_matches(key, names, n=3)
+        if close:
+            message += f" (did you mean {' or '.join(map(repr, close))}?)"
+    return (
+        message + ". Create nested blocks with a tuple key, e.g. "
+        "`mesh['A', 'Part1'] = PolyData(...)`"
     )
 
 

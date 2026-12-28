@@ -2,8 +2,8 @@
 Section 2.5 of the data model proposal: block metadata and configuration live
 in ad hoc places.
 
-The tests of the items of a block pin the behaviour of 3.8, which P6.6 changes.
-The tests of the configuration assert the behaviour of the block configuration of
+The tests of the items of a block assert the strict items and reads of P6.6. The
+tests of the configuration assert the behaviour of the block configuration of
 P6.2 and P6.3, which replaces the `DeepDict` of 3.x. The bug of ``pvplot`` removing
 the stored colour was fixed by P1.6.
 """
@@ -19,21 +19,20 @@ from .conftest import BEAM_TOPOLOGY
 pytestmark = pytest.mark.audit("2.5")
 
 
-
-def test_metadata_sits_in_the_dict_of_child_blocks(mixed_mesh: PolyData):
-    with pytest.warns(FutureWarning, match="items of a PolyData are blocks only"):
+def test_metadata_goes_to_the_configuration(mixed_mesh: PolyData):
+    with pytest.raises(TypeError, match="items of a PolyData are blocks only"):
         mixed_mesh["Solids"]["material"] = "steel"
 
-    assert mixed_mesh["Solids"]["material"] == "steel"
-    assert list(mixed_mesh["Solids"].keys()) == ["material"]
+    mixed_mesh["Solids"].config.attrs.material = "steel"
+    assert mixed_mesh["Solids"].config.attrs.material == "steel"
+    assert list(mixed_mesh["Solids"].keys()) == []
 
 
-def test_reading_a_typo_creates_an_empty_child_block(mixed_mesh: PolyData):
-    with pytest.warns(FutureWarning, match="from 4.0 on it raises a KeyError"):
-        _ = mixed_mesh["Solids"]["materal"]
+def test_reading_a_typo_raises(mixed_mesh: PolyData):
+    with pytest.raises(KeyError, match="did you mean"):
+        _ = mixed_mesh["Solds"]
 
-    assert list(mixed_mesh["Solids"].keys()) == ["materal"]
-    assert isinstance(mixed_mesh["Solids"]["materal"], PolyData)
+    assert "Solds" not in mixed_mesh
 
 
 def test_class_defaults_are_not_written_into_instances(mixed_mesh: PolyData):
