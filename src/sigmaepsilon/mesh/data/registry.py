@@ -1,14 +1,80 @@
 """
 Registries of cell types and container classes, by label.
+
+A saved mesh records the label of the class of every block and every cell block,
+with the labels of its bases (:func:`label_chain`). On load, a label that isn't
+registered makes the registries import the modules named by the entry points of the
+group :data:`ENTRY_POINT_GROUP`, once per session: a package registers its classes
+by defining them in such a module. In its ``pyproject.toml``:
+
+.. code-block:: toml
+
+    [project.entry-points."sigmaepsilon.mesh.classes"]
+    fem = "sigmaepsilon.solid.fem.classes"
 """
 
 import warnings
+from collections.abc import Sequence
+from importlib.metadata import entry_points
 from types import NoneType
 from typing import Iterator
 
 from .._deprecation import MIGRATION_GUIDE, REMOVED_IN
 
-__all__ = ["ClassRegistry", "celltypes", "containers"]
+__all__ = [
+    "ClassRegistry",
+    "celltypes",
+    "containers",
+    "label_chain",
+    "load_entry_points",
+    "ENTRY_POINT_GROUP",
+]
+
+# the group of the entry points that name the modules that define classes
+ENTRY_POINT_GROUP = "sigmaepsilon.mesh.classes"
+
+_state = {"entry_points_loaded": False}
+
+
+def load_entry_points() -> NoneType:
+    """
+    Imports the modules named by the entry points of the group
+    :data:`ENTRY_POINT_GROUP`, which register their classes when they are imported.
+    Runs once per session; a module that fails to load gives a warning.
+    """
+    if _state["entry_points_loaded"]:
+        return
+    _state["entry_points_loaded"] = True
+    for entry_point in entry_points(group=ENTRY_POINT_GROUP):
+        try:
+            entry_point.load()
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            warnings.warn(
+                f"The classes of the entry point {entry_point.name!r} "
+                f"({entry_point.value}) couldn't be loaded: {e!r}",
+                RuntimeWarning,
+                stacklevel=3,
+            )
+
+
+def label_chain(cls: type) -> list[str]:
+    """
+    Returns the labels of a class and of its bases, nearest first: the labels the
+    classes of its method resolution order define in their own bodies.
+
+    Examples
+    --------
+    >>> from sigmaepsilon.mesh import LineData
+    >>> from sigmaepsilon.mesh.data.registry import label_chain
+    >>> label_chain(LineData)
+    ['LineData', 'PolyData']
+    """
+    labels = (c.__dict__.get("label") for c in cls.__mro__)
+    return list(dict.fromkeys(label for label in labels if label is not None))
+
+
+def _in_this_package(cls: type) -> bool:
+    return cls.__module__.split(".")[:2] == ["sigmaepsilon", "mesh"]
 
 
 class ClassRegistry:
@@ -83,6 +149,33 @@ class ClassRegistry:
 
     def __len__(self) -> int:
         return len(self._classes)
+
+    def lookup(
+        self, labels: Sequence[str], *, base: bool = False
+    ) -> tuple[type, str] | NoneType:
+        """
+        Returns the class of the first label of a chain that is registered, and that
+        label, or None if there is none. The chain is the label of a saved class and
+        the labels of its bases, see :func:`label_chain`.
+
+        Parameters
+        ----------
+        labels: Sequence[str]
+            The labels, nearest first.
+        base: bool, Optional
+            If True, only the classes of `sigmaepsilon.mesh` are considered and no
+            entry point is read. Otherwise the entry points are read if the first
+            label isn't registered. Default is False.
+        """
+        if not labels:
+            return None
+        if not base and labels[0] not in self._classes:
+            load_entry_points()
+        for label in labels:
+            cls = self._classes.get(label)
+            if cls is not None and (not base or _in_this_package(cls)):
+                return cls, label
+        return None
 
 
 celltypes = ClassRegistry("cell type")

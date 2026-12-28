@@ -46,6 +46,10 @@ dependencies = [
     "typing-extensions>=4.0",
 ]
 
+[project.optional-dependencies]
+# the HDF5 file format, `mesh.save("model.h5")`
+hdf5 = ["h5py>=3.10"]
+
 [project.urls]
 Homepage = "https://github.com/sigma-epsilon/sigmaepsilon.mesh"
 Repository = "https://github.com/sigma-epsilon/sigmaepsilon.mesh"
@@ -97,6 +101,7 @@ test = [
     "nbformat>=5.10.0",
     "asciitree>=0.3.3",
     "pytest-rerunfailures>=14.0",
+    "h5py>=3.10",
 ]
 docs = [
     "ipython>=8.21.0,<9.0.0",

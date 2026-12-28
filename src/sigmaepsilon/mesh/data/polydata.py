@@ -12,11 +12,14 @@ from typing import (
     Optional,
     Callable,
     Generator,
+    Literal,
 )
 from types import NoneType
 from collections import defaultdict
+from collections.abc import Mapping
 import warnings
 import importlib
+import os
 from difflib import get_close_matches
 
 from numpy import ndarray
@@ -574,6 +577,204 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         bids = np.concatenate(bids)
         cid2bid = {cid: bid for cid, bid in zip(cids, bids)}
         return bid2b, cid2bid
+
+    def to_dict(self) -> dict[str, Any]:
+        """
+        Returns the format-neutral description of the mesh, or of the subtree of this
+        block, and the arrays it refers to: a dict with the keys ``"description"``
+        (JSON values only) and ``"arrays"`` (NumPy arrays by name). The file formats
+        are built on it, and :meth:`from_dict` builds the mesh again.
+
+        See :mod:`sigmaepsilon.mesh.io.description` for what is saved.
+
+        .. versionadded:: 4.0.0
+
+        Examples
+        --------
+        >>> from sigmaepsilon.mesh import PolyData, PointData, CartesianFrame, grid
+        >>> from sigmaepsilon.mesh.cells import H8
+        >>> coords, topology = grid(size=(1, 1, 1), shape=(2, 2, 2), eshape="H8")
+        >>> frame = CartesianFrame(dim=3)
+        >>> mesh = PolyData(pointdata=PointData(x=coords, frame=frame))
+        >>> mesh["Solids"] = PolyData(celldata=H8(topology=topology, frames=frame))
+        >>> mesh["Solids"].config.attrs.material = "steel"
+        >>> d = mesh.to_dict()
+        >>> sorted(d)
+        ['arrays', 'description']
+        >>> PolyData.from_dict(d)["Solids"].config.attrs.material
+        'steel'
+        """
+        from ..io.description import to_dict
+
+        return to_dict(self)
+
+    @classmethod
+    def from_dict(
+        cls: type[PolyDataT],
+        d: Mapping[str, Any],
+        *,
+        resolve: Literal["saved", "base"] = "saved",
+        migrate: bool = True,
+        on_newer: Literal["opaque", "error"] = "opaque",
+        on_missing: Literal["opaque", "error"] = "opaque",
+    ) -> PolyDataT:
+        """
+        Builds a mesh from the output of :meth:`to_dict`.
+
+        The mesh comes back as the classes it was saved with, as long as the class of
+        the root is this class or a subclass of it.
+
+        .. versionadded:: 4.0.0
+
+        Parameters
+        ----------
+        d: Mapping
+            A dict with the keys ``"description"`` and ``"arrays"``.
+        resolve: str, Optional
+            ``"saved"`` for the classes the mesh was saved with, read through the
+            entry points of other packages if necessary. ``"base"`` for the nearest
+            classes of `sigmaepsilon.mesh` only, without reading any entry point.
+            Default is ``"saved"``.
+        migrate: bool, Optional
+            If False, fields saved with an older schema version of their package
+            raise instead of being migrated. Default is True.
+        on_newer: str, Optional
+            ``"opaque"`` keeps the fields of a package that are newer than the
+            installed version as they are, with a warning, and saves them again
+            unchanged; ``"error"`` raises. Default is ``"opaque"``.
+        on_missing: str, Optional
+            The same for the fields of a package that isn't installed. Default is
+            ``"opaque"``.
+
+        Raises
+        ------
+        TypeError
+            If the saved class of the root isn't this class or a subclass of it.
+        ValueError
+            If `d` isn't the description of a mesh, or the fields of a package can't
+            be loaded (see :mod:`~sigmaepsilon.mesh.io.migrations`).
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PolyData, LineData, PointData
+        >>> from sigmaepsilon.mesh.cells import L2
+        >>> points = PointData(x=np.eye(3))
+        >>> mesh = LineData(points, L2(topology=np.array([[0, 1], [1, 2]])))
+        >>> type(PolyData.from_dict(mesh.to_dict())).__name__
+        'LineData'
+        """
+        from ..io.description import from_dict
+
+        return from_dict(
+            d,
+            cls,
+            resolve=resolve,
+            migrate=migrate,
+            on_newer=on_newer,
+            on_missing=on_missing,
+        )
+
+    def save(self, path: str | os.PathLike, **options) -> NoneType:
+        """
+        Saves the mesh, or the subtree of this block, to a file. The suffix of the
+        file name chooses the format, there is no default:
+
+        - ``.npz``: a NumPy archive, needs nothing beyond NumPy. Options:
+          ``compress`` (default False).
+        - ``.h5`` or ``.hdf5``: HDF5, needs `h5py` (``pip install
+          sigmaepsilon.mesh[hdf5]``). Options: ``compression`` (default
+          ``"gzip"``) and ``compression_opts``.
+
+        Every format saves everything :meth:`to_dict` describes, so :meth:`load`
+        gives back the same mesh.
+
+        .. versionadded:: 4.0.0
+
+        Raises
+        ------
+        ValueError
+            If the file name has no suffix, or a suffix that names no format.
+        ImportError
+            If the format needs a package that isn't installed.
+
+        Examples
+        --------
+        >>> import os, tempfile
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PolyData, PointData
+        >>> from sigmaepsilon.mesh.cells import T3
+        >>> mesh = PolyData(PointData(x=np.eye(3)), T3(topology=np.array([[0, 1, 2]])))
+        >>> path = os.path.join(tempfile.mkdtemp(), "model.npz")
+        >>> mesh.save(path)
+        >>> type(PolyData.load(path).celldata).__name__
+        'T3'
+        >>> mesh.save("model")
+        Traceback (most recent call last):
+        ...
+        ValueError: The file name 'model' has no suffix, so it names no format; use one of .h5, .hdf5, .npz
+        """
+        from ..io.backends import save
+
+        save(self, path, **options)
+
+    @classmethod
+    def load(
+        cls: type[PolyDataT],
+        path: str | os.PathLike,
+        *,
+        resolve: Literal["saved", "base"] = "saved",
+        migrate: bool = True,
+        on_newer: Literal["opaque", "error"] = "opaque",
+        on_missing: Literal["opaque", "error"] = "opaque",
+    ) -> PolyDataT:
+        """
+        Loads a mesh from a file saved with :meth:`save`, in the format named by the
+        suffix of the file name.
+
+        The mesh comes back as the classes it was saved with, as long as the class of
+        the root is this class or a subclass of it, see :meth:`from_dict`.
+
+        .. versionadded:: 4.0.0
+
+        Parameters
+        ----------
+        path: str or os.PathLike
+            The file.
+        resolve: str, Optional
+            ``"saved"`` for the classes the mesh was saved with, ``"base"`` for the
+            nearest classes of `sigmaepsilon.mesh` only, see :meth:`from_dict`.
+            Default is ``"saved"``.
+        migrate: bool, Optional
+            If False, fields saved with an older schema version of their package
+            raise instead of being migrated. Default is True.
+        on_newer: str, Optional
+            ``"opaque"`` keeps the fields of a package that are newer than the
+            installed version as they are, with a warning, and saves them again
+            unchanged; ``"error"`` raises. Default is ``"opaque"``.
+        on_missing: str, Optional
+            The same for the fields of a package that isn't installed. Default is
+            ``"opaque"``.
+
+        Raises
+        ------
+        ValueError
+            If the file isn't a `sigmaepsilon.mesh` file, its name names no format,
+            or the fields of a package can't be loaded (see
+            :mod:`~sigmaepsilon.mesh.io.migrations`).
+        TypeError
+            If the saved class of the root isn't this class or a subclass of it.
+        """
+        from ..io.backends import load
+
+        return load(
+            path,
+            cls,
+            resolve=resolve,
+            migrate=migrate,
+            on_newer=on_newer,
+            on_missing=on_missing,
+        )
 
     @classmethod
     def read(

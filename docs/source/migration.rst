@@ -615,3 +615,29 @@ is an error. Give the class a label of its own:
 
    class SolidH8(H8):
        label = "H8_Solid"
+
+
+Files
+=====
+
+*New in 4.0.* A mesh is saved with ``save`` and loaded with ``load``, in the format
+named by the suffix of the file name: ``.npz``, which needs nothing else, or ``.h5``,
+which needs ``h5py`` (``pip install sigmaepsilon.mesh[hdf5]``). A file keeps the blocks
+and their classes, the configuration, the fields with their specs and the frames.
+Pickles are not compatible across major versions, so keep meshes in files:
+
+.. code-block:: python
+
+   import numpy as np
+   from sigmaepsilon.mesh import PolyData, PointData
+   from sigmaepsilon.mesh.cells import T3
+
+   mesh = PolyData(PointData(x=np.eye(3)), T3(topology=np.array([[0, 1, 2]])))
+   mesh.save("model.npz")
+   mesh = PolyData.load("model.npz")
+
+A package whose classes are saved in files names the module that defines them in an
+entry point of the group ``sigmaepsilon.mesh.classes``, so that a file opens with its
+classes without importing the package by hand. When it changes a core field it owns,
+it raises its ``__schema_version__`` and registers a migration with
+``@sigmaepsilon.mesh.io.migration(package, from_version, to_version)``.
