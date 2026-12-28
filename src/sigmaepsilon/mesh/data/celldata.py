@@ -1056,9 +1056,8 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         if NDIM == 1:
             return self._volume_input_("A", "cross-sectional area")
         elif NDIM == 2:
-            coords = self.source_coords()
-            topo = self.topology().to_numpy()
-            ecoords = cells_coords(coords[:, :2], topo)
+            # in the frames of the cells, so that the cells needn't lie in the x-y plane
+            ecoords = self.local_coordinates()
             quad: Quadrature = next(
                 self._parse_gauss_data(self.Geometry.quadrature, "geometry")
             )

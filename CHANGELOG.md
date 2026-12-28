@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PolyData._init_config_`, `PolyData._get_config_`, `PolyData._pv_config_key_`, `PolyData._k3d_config_key_` and `LineData._init_config_`. The defaults of `LineData` for PyVista (black lines, 10 pixels wide, drawn as tubes) are a preset for 1d cells.
 - The `config_key` keyword of `pvplot`, `PolyData.plot`, `to_k3d` and `k3dplot`. The options for K3D are backend options, `config.style.backend_options["k3d"]`.
 
+### Fixed
+
+- The areas of 2d cells other than `T3` are measured in the frames of the cells, instead of on the x-y plane. A cell that wasn't parallel to the x-y plane got a wrong area, zero or negative for a cell perpendicular to it, and so did its volume and the weights of `pull` and `nodal_distribution_factors`.
+
 ## [3.8.0]
 
 ### Added
