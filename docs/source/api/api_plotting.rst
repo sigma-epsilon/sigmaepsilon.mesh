@@ -11,7 +11,18 @@ Backends, renderers and presets
 ===============================
 
 .. automodule:: sigmaepsilon.mesh.plotting.registry
-    :members: Backend, Renderer, register_backend, backends, get_backend, register_renderer, find_renderer, register_preset, presets, preset_values, lookup_keys
+    :members: Backend, Renderer, register_backend, backends, get_backend, default_backend, choose_backend, unsupported_blocks, blocks_to_draw, register_renderer, find_renderer, register_preset, presets, preset_values, lookup_keys
+
+The renderers of the library: PyVista draws the cells of every dimension, matplotlib
+the 1d and 2d cells.
+
+.. automodule:: sigmaepsilon.mesh.plotting.renderers.pyvista
+    :members: PyVistaCells, pyvista_params
+
+.. automodule:: sigmaepsilon.mesh.plotting.renderers.matplotlib
+    :members: MatplotlibLines, MatplotlibSurfaces, outline
+
+.. autofunction:: sigmaepsilon.mesh.plotting.mplplot.mplplot
 
 Plotting with Matplotlib
 ========================

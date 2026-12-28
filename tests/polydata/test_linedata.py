@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -29,15 +30,29 @@ class TestLineData(SigmaEpsilonTestCase):
         with pytest.warns(DeprecationWarning, match="support of Plotly"):
             self.mesh.__plot_plotly__()
 
-    def test_linedata_plot_warns_that_its_default_backend_changes(self):
-        with pytest.warns(FutureWarning, match="default backend is PyVista"):
-            self.mesh.plot()
+    def test_linedata_plot_with_plotly_not_installed(self):
+        with mock.patch("sigmaepsilon.mesh.data.linedata.__hasplotly__", False):
+            with pytest.warns(DeprecationWarning, match="support of Plotly"):
+                with self.assertRaises(ImportError):
+                    self.mesh.plot(backend="plotly")
+
+    def test_linedata_plot_with_vtk_means_pyvista(self):
+        plotter = self.mesh.plot(backend="vtk", return_plotter=True, off_screen=True)
+        assert type(plotter).__module__.startswith("pyvista")
+
+    def test_linedata_plot_uses_pyvista_by_default(self):
+        plotter = self.mesh.plot(return_plotter=True, off_screen=True)
+        assert type(plotter).__module__.startswith("pyvista")
 
     def test_linedata_plot_with_pyvista(self):
         self.mesh.plot(backend="pyvista", return_plotter=True)
 
-    def test_linedata_plot_invalid_backend_NotImplrmentedError(self):
-        with self.assertRaises(NotImplementedError):
+    def test_linedata_plot_with_matplotlib(self):
+        ax = self.mesh.plot(backend="matplotlib")
+        assert len(ax.collections) == 1
+
+    def test_linedata_plot_invalid_backend(self):
+        with self.assertRaises(ValueError):
             self.mesh.plot(backend="-$_8%")
 
 

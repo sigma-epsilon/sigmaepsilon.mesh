@@ -98,15 +98,28 @@ class TestLookupKeys:
 
 class TestRenderers:
     def test_most_specific_wins(self):
-        lines = register_renderer("pyvista", dim=1)(renderer("Lines"))
-        beams = register_renderer("pyvista", celltype="RegistryTestBeam")(
+        register_backend("svg", available=True, install="svgwrite")
+        lines = register_renderer("svg", dim=1)(renderer("Lines"))
+        beams = register_renderer("svg", celltype="RegistryTestBeam")(
             renderer("Beams")
         )
-        assert find_renderer("pyvista", L3) is lines
-        assert find_renderer("pyvista", Beam) is beams
-        assert find_renderer("pyvista", Rod) is beams
-        assert find_renderer("matplotlib", Rod) is None
-        assert find_renderer("pyvista", H8) is None
+        assert find_renderer("svg", L3) is lines
+        assert find_renderer("svg", Beam) is beams
+        assert find_renderer("svg", Rod) is beams
+        assert find_renderer("svg", H8) is None
+
+    def test_builtin(self):
+        from sigmaepsilon.mesh.plotting.renderers import (
+            MatplotlibLines,
+            MatplotlibSurfaces,
+            PyVistaCells,
+        )
+
+        assert find_renderer("pyvista", H8) is PyVistaCells
+        assert find_renderer("pyvista", Rod) is PyVistaCells
+        assert find_renderer("matplotlib", L3) is MatplotlibLines
+        assert find_renderer("matplotlib", Q4) is MatplotlibSurfaces
+        assert find_renderer("matplotlib", H8) is None
 
     def test_another_renderer_raises(self):
         register_renderer("pyvista", celltype="RegistryTestRod")(renderer("A"))

@@ -18,29 +18,7 @@ else:
     from numpy import ndarray
 
     from ..data import PolyData
-    from ..data.blockconfig import Style
-
-    def _style_to_params(style: Style, num_dim: int, has_data: bool) -> dict:
-        """The keyword arguments of `add_mesh` for the resolved style of a block."""
-        params = {"opacity": style.opacity}
-        if style.color is not None and not has_data:
-            params["color"] = style.color
-        if style.cmap is not None:
-            params["cmap"] = style.cmap
-        if num_dim == 1:
-            if style.line_width is not None:
-                params["line_width"] = style.line_width
-            params["render_lines_as_tubes"] = style.tube
-        else:
-            params["show_edges"] = style.show_edges
-            if style.edge_color is not None:
-                params["edge_color"] = style.edge_color
-            if style.edge_width is not None:
-                params["line_width"] = style.edge_width
-        if style.point_size is not None:
-            params["point_size"] = style.point_size
-        params.update(style.backend_options.get("pyvista", {}))
-        return params
+    from .registry import blocks_to_draw, find_renderer
 
     def pvplot(
         obj: PolyData,
@@ -64,6 +42,7 @@ else:
         style: str = "default",
         add_legend: bool = False,
         legend_params: dict | NoneType = None,
+        skip_unsupported: bool = False,
         **kwargs,
     ) -> Union[None, pv.Plotter, ndarray]:
         """
@@ -136,6 +115,10 @@ else:
             Parameters for the legend to be forwarded to the function
             :func:`pyvista.Plotter.add_legend()`. Default is None.
             .. versionadded:: 3.1.0
+        skip_unsupported: bool, Optional
+            If ``True``, the blocks that PyVista has no renderer for are left out;
+            otherwise they raise a ``ValueError``. Default is ``False``.
+            .. versionadded:: 4.0.0
         **kwargs
             Extra keyword arguments passed to `pyvista.Plotter`, if the plotter
             has to be created.
@@ -171,6 +154,7 @@ else:
             )
 
         obj._check_named_style_(style)
+        drawn = {id(b) for b in blocks_to_draw(obj, "pyvista", skip_unsupported)}
 
         polys = obj.to_pv(deepcopy=deepcopy, multiblock=False, scalars=scalars)
 
@@ -233,30 +217,31 @@ else:
         blocks_have_data = obj._has_plot_scalars_(scalars)
 
         for block, poly, has_data in zip(blocks, polys, blocks_have_data):
+            if id(block) not in drawn:
+                continue
             num_dim = block.celldata.Geometry.number_of_spatial_dimensions
             resolved = block.resolved_style("pyvista", style)
             if not resolved.visible:
                 continue
 
-            params = _style_to_params(resolved, num_dim, has_data)
-
-            # the keywords of the call apply to every block
+            # the keywords of the call apply to every block, after the style
+            params = {}
             if cmap is not None:
                 params["cmap"] = cmap
-
             if num_dim > 1:
                 if show_edges is not None:
                     params["show_edges"] = show_edges
                 if edge_color is not None:
                     params["edge_color"] = edge_color
-
             if opacity is not None:
                 params["opacity"] = opacity
-
             if isinstance(show_scalar_bar, bool):
                 params["show_scalar_bar"] = show_scalar_bar
 
-            plotter.add_mesh(poly, **params)
+            renderer = find_renderer("pyvista", type(block.celldata))
+            renderer().render(
+                block, resolved, plotter, dataset=poly, has_data=has_data, **params
+            )
 
         if add_legend:
             if legend_params is None:

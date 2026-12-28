@@ -14,12 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `PolyData.resolved_attrs()` and `PolyData.resolved_style(backend=None, name="default")`: the attributes and the style of a block with what the blocks above it set. A style property is looked up in the named style, then on the block (the override for the backend, then the neutral style), then on each block above it, then in the preset of the backend for the cells, then in the default; the backend options are merged per option.
 - `sigmaepsilon.mesh.plotting.registry.default_backend()`: PyVista, or matplotlib if PyVista isn't installed.
+- Renderers for PyVista (1d, 2d and 3d cells) and matplotlib (1d and 2d cells, on 2d or 3d axes), and `sigmaepsilon.mesh.plotting.mplplot`, which plots a mesh with matplotlib and returns the axes. The matplotlib renderers draw cells of any order along their outline, translate the style (`color`, `opacity`, `cmap`, `line_width`, `show_edges`, `edge_color`, `edge_width`, the backend options) and colour the cells by a user field of the cells (`scalars="name"`).
+- `PolyData.plot(backend=None, style="default", skip_unsupported=False, **kwargs)` chooses the backend: the one named, or PyVista; without PyVista, matplotlib with a warning if it can draw every block, otherwise an `ImportError`. A backend that can't draw some blocks raises a `ValueError` naming them, unless `skip_unsupported=True`. `choose_backend`, `blocks_to_draw` and `unsupported_blocks` of `sigmaepsilon.mesh.plotting.registry` implement these rules, and a backend has a driver, the function that plots with it.
 
 ### Changed
 
 - **Breaking:** `PolyData.config` is the block configuration, an instance of `config_class`, instead of a `DeepDict` of plotting settings. It holds only what is set on the block; a value set on a block reaches the blocks below it, property by property. It is copied and pickled with the block, and the configuration of a pickle of 3.x is dropped on load. See the migration guide.
 - **Breaking:** `pvplot` and `PolyData.plot` draw every block with its resolved style. `style` names a named style of the blocks instead of the representation of PyVista, which is a backend option (`config.style.backend_options["pyvista"] = {"style": "wireframe"}`); `show_edges` defaults to `None`, which leaves it to the style. The keywords of the call apply to every block, after the style.
 - **Breaking:** a 2d cell without a thickness `t` and a 1d cell without a cross-sectional area `A` raise a `ValueError` in `thickness()`, `areas()` and `volumes()` instead of counting as 1.0. The input falls back to the attribute of the same name of the configuration of the block, or of the nearest block above it that sets it (`mesh.config.attrs.t = 0.01`).
+- **Breaking:** `LineData.plot()` plots with PyVista by default instead of Plotly, without a warning; `backend="plotly"` still plots with Plotly, deprecated. An unknown backend raises a `ValueError` instead of a `NotImplementedError`.
 - The minimum version of pydantic is 2.5.
 
 ### Removed

@@ -47,6 +47,9 @@ __all__ = [
     "backends",
     "get_backend",
     "default_backend",
+    "choose_backend",
+    "unsupported_blocks",
+    "blocks_to_draw",
     "register_renderer",
     "find_renderer",
     "register_preset",
@@ -77,11 +80,22 @@ class Backend:
         Whether the backend can be used, that is, whether its library is installed.
     install: str
         What to install to make the backend available, used in error messages.
+    driver: str, Optional
+        The function that plots a mesh with the backend, as ``"module:function"``.
+        It is called with the mesh and the keyword arguments of the plot call.
     """
 
     name: str
     available: bool
     install: str
+    driver: str | NoneType = None
+
+    def plot(self, obj: Any, **kwargs) -> Any:
+        """Plots a mesh with the backend, through its driver."""
+        if self.driver is None:
+            raise NotImplementedError(f"The backend {self.name!r} has no driver.")
+        module, name = self.driver.split(":")
+        return getattr(import_module(module), name)(obj, **kwargs)
 
 
 class Renderer(ABC):
@@ -105,7 +119,9 @@ _presets: dict[str, dict[Key, Style]] = {}
 _state = {"plugins_loaded": False}
 
 
-def register_backend(name: str, *, available: bool, install: str) -> Backend:
+def register_backend(
+    name: str, *, available: bool, install: str, driver: str | NoneType = None
+) -> Backend:
     """
     Registers a backend, or replaces the one registered with the same name.
 
@@ -115,7 +131,7 @@ def register_backend(name: str, *, available: bool, install: str) -> Backend:
     >>> sorted(backends())
     ['matplotlib', 'pyvista']
     """
-    backend = Backend(name=name, available=available, install=install)
+    backend = Backend(name=name, available=available, install=install, driver=driver)
     _backends[name] = backend
     _renderers.setdefault(name, {})
     _presets.setdefault(name, {})
@@ -162,6 +178,95 @@ def default_backend() -> str:
     'pyvista'
     """
     return "pyvista" if _backends["pyvista"].available else "matplotlib"
+
+
+def unsupported_blocks(obj: Any, backend: str) -> list:
+    """
+    Returns the blocks with cells of a mesh that a backend has no renderer for.
+
+    Example
+    -------
+    >>> from sigmaepsilon.mesh import PolyData, PointData
+    >>> from sigmaepsilon.mesh.cells import H8
+    >>> from sigmaepsilon.mesh.grid import grid
+    >>> from sigmaepsilon.mesh.plotting.registry import unsupported_blocks
+    >>> coords, topo = grid(size=(1, 1, 1), shape=(1, 1, 1), eshape="H8")
+    >>> mesh = PolyData(PointData(x=coords), H8(topology=topo))
+    >>> len(unsupported_blocks(mesh, "matplotlib")), len(unsupported_blocks(mesh, "pyvista"))
+    (1, 0)
+    """
+    return [
+        block
+        for block in obj.cellblocks(inclusive=True, deep=True)
+        if find_renderer(backend, type(block.celldata)) is None
+    ]
+
+
+def blocks_to_draw(obj: Any, backend: str, skip_unsupported: bool = False) -> list:
+    """
+    Returns the blocks with cells of a mesh that a backend draws. If the backend
+    can't draw some of them, it raises a ``ValueError`` naming them, unless
+    `skip_unsupported` is ``True``.
+    """
+    unsupported = unsupported_blocks(obj, backend)
+    if unsupported and not skip_unsupported:
+        names = ", ".join(
+            f"{list(block.address)} ({block.celldata.label})" for block in unsupported
+        )
+        raise ValueError(
+            f"The {backend} backend can't draw the cells of the blocks {names}. Plot "
+            "with another backend, or pass `skip_unsupported=True` to draw the rest."
+        )
+    skipped = {id(block) for block in unsupported}
+    return [
+        block
+        for block in obj.cellblocks(inclusive=True, deep=True)
+        if id(block) not in skipped
+    ]
+
+
+def choose_backend(obj: Any, backend: str | NoneType = None) -> Backend:
+    """
+    Returns the backend to plot a mesh with.
+
+    A backend named explicitly is used as is, if it is available. Without a name,
+    PyVista is used; if PyVista isn't installed, matplotlib is used with a warning
+    if it can draw every block of the mesh, otherwise it raises an ``ImportError``.
+
+    Example
+    -------
+    >>> from sigmaepsilon.mesh import PolyData
+    >>> from sigmaepsilon.mesh.plotting.registry import choose_backend
+    >>> choose_backend(PolyData()).name
+    'pyvista'
+    >>> choose_backend(PolyData(), "matplotlib").name
+    'matplotlib'
+    """
+    if backend is not None:
+        chosen = get_backend(backend)
+        if not chosen.available:
+            raise ImportError(
+                f"Plotting with {chosen.name} needs {chosen.install}. Install it with "
+                f"'pip install {chosen.install}'."
+            )
+        return chosen
+    pyvista = _backends["pyvista"]
+    if pyvista.available:
+        return pyvista
+    matplotlib = _backends["matplotlib"]
+    if matplotlib.available and not unsupported_blocks(obj, "matplotlib"):
+        warnings.warn(
+            "PyVista isn't installed, so the mesh is plotted with matplotlib. Install "
+            "PyVista with 'pip install pyvista' to plot with the default backend, or "
+            'pass `backend="matplotlib"` to keep this one without a warning.',
+            UserWarning,
+            stacklevel=3,
+        )
+        return matplotlib
+    raise ImportError(
+        f"Plotting the mesh needs {pyvista.install}. Install it with "
+        f"'pip install {pyvista.install}'."
+    )
 
 
 def _key(celltype: str | NoneType, dim: int | NoneType) -> Key:
@@ -370,5 +475,15 @@ def _load_plugins() -> NoneType:
             )
 
 
-register_backend("pyvista", available=__haspyvista__, install="pyvista")
-register_backend("matplotlib", available=__hasmatplotlib__, install="matplotlib")
+register_backend(
+    "pyvista",
+    available=__haspyvista__,
+    install="pyvista",
+    driver="sigmaepsilon.mesh.plotting.pvplot:pvplot",
+)
+register_backend(
+    "matplotlib",
+    available=__hasmatplotlib__,
+    install="matplotlib",
+    driver="sigmaepsilon.mesh.plotting.mplplot:mplplot",
+)

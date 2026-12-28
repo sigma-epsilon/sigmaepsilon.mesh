@@ -1,4 +1,5 @@
 from .pvplot import pvplot
+from .mplplot import mplplot
 from .registry import (
     Renderer,
     register_backend,
@@ -24,6 +25,7 @@ from .plotly import (
 
 __all__ = [
     "pvplot",
+    "mplplot",
     "Renderer",
     "register_backend",
     "register_renderer",

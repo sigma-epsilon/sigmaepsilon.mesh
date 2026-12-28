@@ -1,7 +1,7 @@
 from types import NoneType
 
 from .polydata import PolyData
-from .._deprecation import caller_stacklevel, warn_change, warn_removed_plotting
+from .._deprecation import warn_removed_plotting
 from ..config import __hasplotly__
 
 if __hasplotly__:
@@ -28,38 +28,21 @@ class LineData(PolyData):
         kwargs.update(dict(scalars=scalars, fig=fig))
         return plot_lines_plotly(coords, topo, **kwargs)
 
-    def plot(self, *args, backend: str | NoneType = None, **kwargs):
+    def plot(self, *, backend: str | NoneType = None, **kwargs):
         """
-        Plots the mesh with or without data, using multiple possible backends.
+        Plots the lines, like :meth:`PolyData.plot`. The default backend is PyVista.
 
-        Parameters
-        ----------
-        backend: str, Optional
-            The backend to use. Possible options are `plotly` and `vtk`
-            (`vtk` is being managed through `PyVista`) at the moment.
-            Default is 'plotly'. The support of Plotly is deprecated: without a
-            backend, a `FutureWarning` says that the default becomes PyVista in 4.0.
+        ``backend="plotly"`` plots with Plotly, whose support is deprecated and
+        removed in 4.0.
 
+        .. versionchanged:: 4.0.0
+            The default backend is PyVista instead of Plotly.
         """
-        if backend is None:
-            warn_change(
-                "`LineData.plot` plots with Plotly by default; from 4.0 on the support "
-                "of Plotly is removed and the default backend is PyVista. Pass "
-                '`backend="pyvista"` to plot with PyVista now',
-                FutureWarning,
-                stacklevel=caller_stacklevel(),
-            )
-            backend = "plotly"
-        elif backend.lower() == "plotly":
+        if isinstance(backend, str) and backend.lower() == "plotly":
             warn_removed_plotting('LineData.plot(backend="plotly")', "Plotly")
-        if backend.lower() in ["vtk", "pyvista"]:
-            return self.pvplot(*args, **kwargs)
-        elif backend.lower() == "plotly":
             if __hasplotly__:
-                return self.__plot_plotly__(*args, **kwargs)
-            else:
-                msg = "You need to install `plotly` for this."
-                raise ImportError(msg)
-        else:
-            msg = "No implementation for backend '{}'".format(backend)
-            raise NotImplementedError(msg)
+                return self.__plot_plotly__(**kwargs)
+            raise ImportError("You need to install `plotly` for this.")
+        if isinstance(backend, str) and backend.lower() == "vtk":
+            backend = "pyvista"
+        return super().plot(backend=backend, **kwargs)

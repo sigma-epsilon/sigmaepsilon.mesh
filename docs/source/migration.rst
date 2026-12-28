@@ -557,8 +557,42 @@ instead.
    * - ``line_mesh.plot()``, ``line_mesh.plot(backend="plotly")``
      - ``line_mesh.plot(backend="pyvista")``
 
-``LineData.plot`` plots with Plotly by default. Called without a backend, it warns
-with a ``FutureWarning``: from 4.0 on the default backend is PyVista.
+In 3.8, ``LineData.plot`` plots with Plotly by default and warns with a
+``FutureWarning`` without a backend. From 4.0 on the default backend is PyVista, as for
+every mesh.
+
+
+Plotting backends
+=================
+
+*Changed in 4.0.* ``mesh.plot(backend=None, style="default", skip_unsupported=False,
+**kwargs)`` plots a mesh with one backend, every block with its style (see
+`Configuration of a block`_):
+
+- Without a backend, PyVista is used. If PyVista isn't installed, matplotlib is used
+  with a warning if it can draw every block, otherwise ``plot`` raises
+  ``ImportError``.
+- ``backend="matplotlib"`` draws 1d and 2d cells, on 3d axes if the points are not in
+  a plane z = 0, and returns the axes. It raises ``ValueError`` for 3d cells, naming
+  their blocks; ``skip_unsupported=True`` draws the rest.
+- ``mesh.pvplot(...)`` stays the shortcut for ``mesh.plot(backend="pyvista", ...)``.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``line_mesh.plot()`` (Plotly)
+     - ``line_mesh.plot()`` (PyVista), or ``line_mesh.plot(backend="matplotlib")``
+   * - ``mesh.plot(backend="vtk")`` of ``LineData``
+     - ``mesh.plot(backend="pyvista")``
+   * - ``triplot_mpl_mesh(triobj)`` for a mesh of triangles
+     - ``mesh.plot(backend="matplotlib")`` for any 1d and 2d cells
+
+A package draws its own cells with a renderer, ``@register_renderer("pyvista",
+celltype="MyCell")`` on a subclass of ``sigmaepsilon.mesh.plotting.Renderer``,
+registered in a module named by an entry point of the group
+``sigmaepsilon.mesh.renderers``.
 
 
 Labels

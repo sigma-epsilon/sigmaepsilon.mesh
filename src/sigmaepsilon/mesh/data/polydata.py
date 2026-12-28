@@ -2508,41 +2508,67 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
     def plot(
         self,
         *,
-        notebook: bool = False,
-        backend: str = "pyvista",
+        backend: str | NoneType = None,
         style: str = "default",
+        skip_unsupported: bool = False,
+        notebook: bool = False,
         **kwargs,
     ) -> Any:
         """
-        Plots the mesh using supported backends. The default backend is PyVista.
+        Plots the mesh, every block with its style resolved for the backend.
+
+        One plot uses one backend for the whole mesh. A backend named explicitly is
+        used as is. Without a name, PyVista is used; if PyVista isn't installed,
+        matplotlib is used with a warning if it can draw every block, otherwise it
+        raises an ``ImportError``. The backend is never stored on a block.
 
         Parameters
         ----------
-        notebook: bool, Optional
-            Whether to plot in an IPython notebook enviroment. This is only
-            available for PyVista at the moment. Default is False.
         backend: str, Optional
-            The backend to use. Valid options are 'k3d' and 'pyvista'.
-            Default is 'pyvista'.
+            ``"pyvista"`` or ``"matplotlib"``, or another registered backend.
+            Default is None.
         style: str, Optional
             The name of a named style of the blocks (`config.named_styles`). Default
             is ``"default"``, the style of the blocks (`config.style`).
+        skip_unsupported: bool, Optional
+            If ``True``, the blocks that the backend can't draw (3d cells with
+            matplotlib) are left out; otherwise they raise a ``ValueError``.
+            Default is ``False``.
+        notebook: bool, Optional
+            Whether to plot in an IPython notebook enviroment, for PyVista.
+            Default is False.
         **kwargs: dict, Optional
-            Extra keyword arguments forwarded to the plotter function according
-            to the selected backend.
+            Keyword arguments for the plotting function of the backend:
+            :func:`~sigmaepsilon.mesh.plotting.pvplot` or
+            :func:`~sigmaepsilon.mesh.plotting.mplplot`. Those that the function
+            doesn't take go to the backend for every block, after the style.
+
+        Example
+        -------
+        >>> from sigmaepsilon.mesh import PolyData, PointData
+        >>> from sigmaepsilon.mesh.cells import Q4
+        >>> from sigmaepsilon.mesh.grid import grid
+        >>> coords, topo = grid(size=(2, 1), shape=(4, 2), eshape="Q4")
+        >>> mesh = PolyData(PointData(x=coords), Q4(topology=topo))
+        >>> ax = mesh.plot(backend="matplotlib")
 
         See Also
         --------
-        :func:`pvplot`
-        :func:`k3dplot`
+        :func:`~sigmaepsilon.mesh.plotting.pvplot`
+        :func:`~sigmaepsilon.mesh.plotting.mplplot`
         """
-        backend = backend.lower()
-        if backend == "k3d":
+        # pylint: disable=import-outside-toplevel  # `plotting` imports `data`
+        from ..plotting.registry import choose_backend
+
+        if isinstance(backend, str) and backend.lower() == "k3d":
             warn_removed_plotting('PolyData.plot(backend="k3d")', "K3D")
-        if notebook and backend == "k3d":
             return self.k3dplot(**kwargs)
-        elif backend == "pyvista":
-            return self.pvplot(notebook=notebook, style=style, **kwargs)
+        chosen = choose_backend(self, backend)
+        if chosen.name == "pyvista":
+            kwargs["notebook"] = notebook
+        return chosen.plot(
+            self, style=style, skip_unsupported=skip_unsupported, **kwargs
+        )
 
     def __after_join_parent__(
         self, parent: DeepDict, key: Hashable | NoneType = None
