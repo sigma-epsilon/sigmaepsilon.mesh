@@ -641,3 +641,23 @@ entry point of the group ``sigmaepsilon.mesh.classes``, so that a file opens wit
 classes without importing the package by hand. When it changes a core field it owns,
 it raises its ``__schema_version__`` and registers a migration with
 ``@sigmaepsilon.mesh.io.migration(package, from_version, to_version)``.
+
+
+Exports to VTK and PyVista
+==========================
+
+*Changed in 4.0.* ``to_vtk()`` and ``to_pv()`` return one grid of the subtree instead
+of a list with a grid for each cell block: the points the cells use, the cells in tree
+order with their VTK cell types, and the user fields that every block has. The
+``deepcopy`` keyword is removed. ``multiblock=True`` still gives a grid for each block,
+named by the path of the block.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``mesh.to_pv()[0]``, ``mesh.to_pv(multiblock=False)[0]``
+     - ``mesh.to_pv()``
+   * - ``mesh.to_pv(deepcopy=True)``, ``mesh.to_vtk(deepcopy=True)``
+     - ``mesh.to_pv()``, ``mesh.to_vtk()``: the arrays are always copied

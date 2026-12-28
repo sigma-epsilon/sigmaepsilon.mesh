@@ -2602,25 +2602,29 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         import vtk
 
         def to_vtk(
-            self, deepcopy: bool = False, multiblock: bool = False
+            self, multiblock: bool = False
         ) -> vtk.vtkUnstructuredGrid | vtk.vtkMultiBlockDataSet:
             """
-            Returns the mesh as a `VTK` object.
+            Returns the cells of the subtree as a `VTK` object, for other programs:
+            one grid with the points the cells use, the cells in tree order and the
+            fields every block has. See :func:`~sigmaepsilon.mesh.io.to_vtk.to_vtk`.
+
+            .. versionchanged:: 4.0.0
+                One grid of the subtree instead of a list of grids of its blocks;
+                the `deepcopy` keyword is removed.
 
             Parameters
             ----------
-            deepcopy: bool, Optional
-                Default is False.
             multiblock: bool, Optional
-                Wether to return the blocks as a `vtkMultiBlockDataSet` or a list
-                of `vtkUnstructuredGrid` instances. Default is False.
+                If True, a `vtkMultiBlockDataSet` with a grid for each cell block.
+                Default is False.
 
             Returns
             -------
             vtk.vtkUnstructuredGrid or vtk.vtkMultiBlockDataSet
             """
             exporter: Callable = exporters["vtk"]
-            return exporter(self, deepcopy=deepcopy, multiblock=multiblock)
+            return exporter(self, multiblock=multiblock)
 
     if __hasvtk__ and __haspyvista__:
         import vtk
@@ -2628,31 +2632,32 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
         def to_pv(
             self,
-            deepcopy: bool = False,
             multiblock: bool = False,
             scalars: str | ndarray | NoneType = None,
         ) -> pv.UnstructuredGrid | pv.MultiBlock:
             """
-            Returns the mesh as a `PyVista` object, optionally set up with data.
+            Returns the cells of the subtree as a `PyVista` object, see
+            :func:`~sigmaepsilon.mesh.io.to_pyvista.to_pv`.
+
+            .. versionchanged:: 4.0.0
+                One grid of the subtree instead of a list of grids of its blocks;
+                the `deepcopy` keyword is removed.
 
             Parameters
             ----------
-            deepcopy: bool, Optional
-                Default is False.
             multiblock: bool, Optional
-                Wether to return the blocks as a `vtkMultiBlockDataSet` or a list
-                of `vtkUnstructuredGrid` instances. Default is False.
+                If True, a `pyvista.MultiBlock` with a grid for each cell block.
+                Default is False.
             scalars: str or numpy.ndarray, Optional
-                A string or an array describing scalar data. Default is None.
+                The name of a field to make the active scalars, or values for each
+                point of the mesh or each cell of the subtree. Default is None.
 
             Returns
             -------
             pyvista.UnstructuredGrid or pyvista.MultiBlock
             """
             exporter: Callable = exporters["PyVista"]
-            return exporter(
-                self, deepcopy=deepcopy, multiblock=multiblock, scalars=scalars
-            )
+            return exporter(self, multiblock=multiblock, scalars=scalars)
 
     if __haspyvista__:
         import pyvista as pv

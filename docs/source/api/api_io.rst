@@ -37,3 +37,10 @@ Classes on load
 
 .. automodule:: sigmaepsilon.mesh.data.registry
     :members: ClassRegistry, label_chain, load_entry_points
+
+Exports to other programs
+=========================
+
+.. autofunction:: sigmaepsilon.mesh.io.to_vtk.to_vtk
+
+.. autofunction:: sigmaepsilon.mesh.io.to_pyvista.to_pv

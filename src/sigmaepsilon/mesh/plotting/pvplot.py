@@ -18,6 +18,7 @@ else:
     from numpy import ndarray
 
     from ..data import PolyData
+    from ..io.to_pyvista import block_datasets
     from .registry import blocks_to_draw, find_renderer
 
     def pvplot(
@@ -156,7 +157,7 @@ else:
         obj._check_named_style_(style)
         drawn = {id(b) for b in blocks_to_draw(obj, "pyvista", skip_unsupported)}
 
-        polys = obj.to_pv(deepcopy=deepcopy, multiblock=False, scalars=scalars)
+        polys = block_datasets(obj, deepcopy=deepcopy, scalars=scalars)
 
         if isinstance(theme, str):
             try:

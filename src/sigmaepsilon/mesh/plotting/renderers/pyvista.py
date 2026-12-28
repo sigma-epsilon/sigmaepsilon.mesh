@@ -74,7 +74,10 @@ class PyVistaCells(Renderer):
         whether it holds data to show.
         """
         if dataset is None:
-            dataset = block.to_pv(multiblock=False)[0]
+            # pylint: disable=import-outside-toplevel
+            from ...io.to_pyvista import block_datasets
+
+            dataset = block_datasets(block)[0]
         dim = block.celldata.Geometry.number_of_spatial_dimensions
         params = pyvista_params(style, dim, has_data)
         params.update(kwargs)
