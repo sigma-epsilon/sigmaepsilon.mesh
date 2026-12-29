@@ -4,7 +4,6 @@ design/data-model-proposal.md).
 """
 
 import json
-import warnings
 
 import numpy as np
 import pytest
@@ -194,17 +193,7 @@ def test_fields_need_a_schema_version():
     DataMeta("Orphan", (Fem,), {"__module__": "nowhere.at.all"})
 
 
-def test_attr_map_of_another_package_warns():
+def test_attr_map_raises():
     namespace = {"__module__": __name__, "_attr_map_": {"x": "_x"}}
-    with pytest.warns(DeprecationWarning, match="_attr_map_"):
+    with pytest.raises(TypeError, match="_attr_map_` was removed"):
         DataMeta("Old", (ABC_Data,), namespace)
-
-
-def test_classes_of_mesh_do_not_warn():
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        DataMeta(
-            "Internal",
-            (ABC_Data,),
-            {"__module__": "sigmaepsilon.mesh.data.meta", "_attr_map_": {}},
-        )

@@ -17,7 +17,6 @@ from sigmaepsilon.core.meta import ABCMeta_Weak
 from sigmaepsilon.math import atleast1d, atleast2d, ascont
 from sigmaepsilon.math.utils import to_range_1d
 
-from .._deprecation import deprecated_names
 from ..typing import CellGeometryProtocol
 from ..utils import cell_center, cell_center_2d
 from ..utils.utils import global_shape_function_derivatives
@@ -29,17 +28,6 @@ __all__ = [
     "CellGeometry2d",
     "CellGeometry3d",
 ]
-
-
-__getattr__ = deprecated_names(
-    __name__,
-    {
-        "PolyCellGeometry": ("sigmaepsilon.mesh.geometry", "CellGeometry"),
-        "PolyCellGeometry1d": ("sigmaepsilon.mesh.geometry", "CellGeometry1d"),
-        "PolyCellGeometry2d": ("sigmaepsilon.mesh.geometry", "CellGeometry2d"),
-        "PolyCellGeometry3d": ("sigmaepsilon.mesh.geometry", "CellGeometry3d"),
-    },
-)
 
 
 class ABC(metaclass=ABCMeta_Weak):

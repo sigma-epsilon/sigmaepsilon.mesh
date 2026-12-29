@@ -101,8 +101,9 @@ def test_fields_that_dont_persist_are_not_saved():
 
 def test_set_ids_are_not_saved():
     mesh = nested_mesh()
-    with pytest.warns(DeprecationWarning):
-        mesh["Plates"].celldata.id = np.arange(100, 100 + len(mesh["Plates"].celldata))
+    # ids of an earlier version, stored with the fields
+    cells = mesh["Plates"].celldata
+    cells.core.set("id", np.arange(100, 100 + len(cells)))
     loaded = PolyData.from_dict(mesh.to_dict())
     assert np.array_equal(loaded["Plates"].celldata.id, nested_mesh()["Plates"].celldata.id)
 
@@ -146,10 +147,9 @@ def test_ragged_fields_raise():
     import awkward as ak
 
     mesh = PolyData(PointData(x=np.zeros((2, 3))))
-    with pytest.warns(FutureWarning):
+    with pytest.raises((TypeError, ValueError)):
         mesh.pointdata["r"] = ak.Array([[1.0], [1.0, 2.0]])
-    with pytest.raises(TypeError, match="ragged"):
-        mesh.to_dict()
+    assert "r" not in mesh.to_dict()["description"]["blocks"][0]["point"]["data"]
 
 
 def test_a_cell_type_without_a_label_raises():

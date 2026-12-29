@@ -59,11 +59,12 @@ def test_ids_follow_the_tree_order(mixed_mesh: PolyData):
     assert np.all(mixed_mesh["New"].celldata.id == [7])
 
 
-def test_ids_set_by_the_user_are_kept_with_a_warning(mixed_mesh: PolyData):
+def test_ids_can_not_be_set(mixed_mesh: PolyData):
     beams = mixed_mesh["Beams"]
-    with pytest.warns(DeprecationWarning, match="it is removed in 4.0"):
+    with pytest.raises(AttributeError):
         beams.celldata.id = np.arange(100, 107)
 
     del mixed_mesh["Beams"]
 
-    assert np.all(beams.celldata.id == np.arange(100, 107))
+    # the block is a root of its own
+    assert np.all(beams.celldata.id == np.arange(7))

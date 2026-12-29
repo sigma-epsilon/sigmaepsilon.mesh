@@ -19,8 +19,6 @@ from importlib.metadata import entry_points
 from types import NoneType
 from typing import Iterator
 
-from .._deprecation import MIGRATION_GUIDE, REMOVED_IN
-
 __all__ = [
     "ClassRegistry",
     "celltypes",
@@ -109,7 +107,7 @@ class ClassRegistry:
 
         A class that is defined again, for instance by running a cell of a notebook
         for the second time, replaces the previous one. If the label belongs to a
-        different class, a warning is issued and the first class is kept.
+        different class, it raises `ValueError`.
         """
         bases = (base.__dict__.get("label") for base in cls.__mro__[1:])
         cls.base_label = next((label for label in bases if label is not None), None)
@@ -123,15 +121,11 @@ class ClassRegistry:
             cls.__module__,
             cls.__qualname__,
         ):
-            warnings.warn(
+            raise ValueError(
                 f"The label {label!r} of {cls.__module__}.{cls.__qualname__} already "
-                f"belongs to the {self.kind} {other.__module__}.{other.__qualname__}, "
-                "the new class is not registered. This is an error from version "
-                f"{REMOVED_IN} on. See {MIGRATION_GUIDE}.",
-                FutureWarning,
-                stacklevel=3,
+                f"belongs to the {self.kind} {other.__module__}.{other.__qualname__}. "
+                "Give the class a label of its own."
             )
-            return
 
         self._classes[label] = cls
 

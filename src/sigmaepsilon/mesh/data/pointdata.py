@@ -3,16 +3,14 @@ from types import NoneType
 
 import numpy as np
 from numpy import ndarray
-from awkward import Record as akRecord
 
-from sigmaepsilon.core import classproperty
 from sigmaepsilon.math.linalg import ReferenceFrame as FrameLike
 from sigmaepsilon.math.linalg.sparse import csr_matrix
 
-from .._deprecation import renamed_keyword, warn_deprecated
-from .akwrapper import AkWrapper
+from .._deprecation import reject_removed_keywords
+from .export import ExportMixin
 from .fields import FieldSpec
-from .holder import id_property
+from .holder import FieldHolder, id_property
 from .meta import DataMeta
 from ._state import frame_from_state, frame_to_state
 from ..space import CartesianFrame, PointCloud
@@ -31,7 +29,7 @@ def gen_frame(coords: ndarray) -> CartesianFrame:
     return CartesianFrame(dim=coords.shape[1])
 
 
-class PointData(AkWrapper, metaclass=DataMeta):
+class PointData(ExportMixin, FieldHolder, metaclass=DataMeta):
     """
     A class to handle data related to the pointcloud of a polygonal mesh.
 
@@ -50,10 +48,6 @@ class PointData(AkWrapper, metaclass=DataMeta):
     activity: numpy.ndarray or bool, Optional
         The activity of the points, a bool for each of them or one for all. Default
         is `None`.
-    id: numpy.ndarray, Optional
-        The global indices of the points. Default is `None`.
-    coords: numpy.ndarray, Optional
-        Deprecated, use `x`.
     frame: CartesianFrame, Optional
         The coordinate frame the points are understood in. The points keep a copy of
         it, fixed after construction. Default is `None`, which means the standard
@@ -84,65 +78,53 @@ class PointData(AkWrapper, metaclass=DataMeta):
     pointcloud_class: ClassVar[type[PointCloud]] = PointCloud
     _frame_class_ = CartesianFrame
     _primary_ = "x"
-    # the internal names of the fields until 3.6, see `compat`
-    _attr_map_ = {
-        "x": "__x",  # coordinates
-        "activity": "__activity",  # activity of the points
-        "id": "__id",  # global indices of the points
-    }
 
     def __init__(
         self,
         *args,
         points: Optional[Union[ndarray, NoneType]] = None,
         x: Optional[Union[ndarray, NoneType]] = None,
-        wrap: Optional[Union[akRecord, NoneType]] = None,
         fields: Optional[Union[Iterable, NoneType]] = None,
         frame: Optional[Union[CartesianFrame, NoneType]] = None,
-        db: Optional[Union[akRecord, NoneType]] = None,
         container: Optional[Union[PolyDataProtocol, NoneType]] = None,
-        coords: Optional[Union[ndarray, NoneType]] = None,
         **kwargs,
     ):
-        x = renamed_keyword(self, "coords", coords, "x", x)
-
-        if db is not None:
-            wrap = db
-
-        if wrap is not None:
-            self._legacy_load(wrap)
+        reject_removed_keywords(
+            "PointData", kwargs, {"coords": "x", "wrap": None, "db": None}
+        )
+        X = None
+        if len(args) > 0:
+            if isinstance(args[0], np.ndarray):
+                X = args[0]
         else:
-            X = None
+            X = points if x is None else x
 
-            if len(args) > 0:
-                if isinstance(args[0], np.ndarray):
-                    X = args[0]
-            else:
-                X = points if x is None else x
+        if X is None:
+            raise ValueError("Coordinates must be specified.")
 
-            if X is None:
-                raise ValueError("Coordinates must be specified.")
+        if not isinstance(X, ndarray):
+            raise TypeError("Coordinates must be specified as a NumPy array!")
 
-            if not isinstance(X, ndarray):
-                raise TypeError("Coordinates must be specified as a NumPy array!")
+        self.x = X
 
-            self.x = X
+        core = type(self).Schema.fields()
+        if "id" in kwargs:
+            raise TypeError(
+                "The ids of the points are computed from the place of the block in "
+                "its mesh, they can't be given. Keep a numbering of your own in a "
+                "user field."
+            )
+        for name in [k for k in kwargs if k in core]:
+            self.core.set(name, kwargs.pop(name))
 
-            ids = kwargs.pop("id", None)
-            core = type(self).Schema.fields()
-            for name in [k for k in kwargs if k in core]:
-                self.core.set(name, kwargs.pop(name))
-            if ids is not None:
-                self.id = ids  # deprecated, warns
+        nP = len(X)
+        fields = {} if fields is None else dict(fields)
+        for k, v in kwargs.items():
+            if isinstance(v, np.ndarray) and len(v) == nP:
+                fields.setdefault(k, v)
 
-            nP = len(X)
-            fields = {} if fields is None else dict(fields)
-            for k, v in kwargs.items():
-                if isinstance(v, np.ndarray) and len(v) == nP:
-                    fields.setdefault(k, v)
-
-            for k, v in fields.items():
-                self._write_any(k, v)
+        for k, v in fields.items():
+            self._write_field(k, v)
 
         # coordinate frame, a copy so that changing the given one doesn't move the points
         if isinstance(frame, FrameLike):
@@ -171,30 +153,14 @@ class PointData(AkWrapper, metaclass=DataMeta):
         result._container = None
         return result
 
-    @classproperty
-    def _dbkey_id_(cls) -> str:
-        warn_deprecated(f"{cls.__name__}._dbkey_id_", f"{cls.__name__}.id")
-        return cls._attr_map_["id"]
-
-    @classproperty
-    def _dbkey_x_(cls) -> str:
-        warn_deprecated(f"{cls.__name__}._dbkey_x_", f"{cls.__name__}.x")
-        return cls._attr_map_["x"]
-
-    @classproperty
-    def _dbkey_activity_(cls) -> str:
-        warn_deprecated(f"{cls.__name__}._dbkey_activity_", f"{cls.__name__}.activity")
-        return cls._attr_map_["activity"]
-
     id = id_property("points")
 
     @property
     def has_id(self) -> bool:
         """
-        Returns `True` if the points have global ids: they are in a mesh, or were
-        given.
+        Returns `True` if the points have global ids, that is, they are in a mesh.
         """
-        return self._store.has_value("id", True) or self._computed_id_() is not None
+        return self._computed_id_() is not None
 
     @property
     def has_x(self) -> bool:

@@ -20,14 +20,13 @@ def test_point_and_cell_data_have_no_prefixes(mixed_mesh: PolyData):
     assert mixed_mesh["Solids"].celldata.fields == ["connectivity", "frames", "id"]
 
 
-def test_writing_an_internal_name_is_rejected(mixed_mesh: PolyData):
+def test_an_internal_name_of_3_6_is_a_user_field(mixed_mesh: PolyData):
     db = mixed_mesh["Solids"].celldata
     assert np.all(db.id == [0, 1])
 
-    with pytest.raises(ValueError, match="internal name of the core field 'id'"):
-        db["_id"] = np.zeros(2, dtype=int)
+    db["_id"] = np.zeros(2, dtype=int)
 
-    assert np.all(db.id == [0, 1])
+    assert np.all(db.id == [0, 1]) and np.all(db.data["_id"] == 0)
 
 
 def test_user_field_can_have_the_name_of_a_core_field(mixed_mesh: PolyData):
@@ -47,15 +46,10 @@ def test_user_field_can_have_the_name_of_a_core_field(mixed_mesh: PolyData):
 
 def test_fields_argument_maps_public_names_onto_core_fields():
     topology = np.array([[0, 1, 2], [1, 2, 3]])
-    with pytest.warns(DeprecationWarning, match="it is removed in 4.0"):
-        cd = T3(
-            topology=topology,
-            fields={"t": np.array([5.0, 6.0]), "id": np.array([7, 8])},
-        )
+    cd = T3(topology=topology, fields={"t": np.array([5.0, 6.0])})
 
-    assert "t" not in cd.data and "id" not in cd.data
+    assert "t" not in cd.data
     assert np.all(cd.t == [5.0, 6.0])
-    assert np.all(cd.id == [7, 8])
 
 
 def test_exports_use_plain_names(mixed_mesh: PolyData, tmp_path):

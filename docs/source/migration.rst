@@ -2,18 +2,19 @@
 Migrating to 4.0
 ====================
 
-Version 4.0 removes the names that are deprecated in the 3.x releases. Until then
-the old names work and issue a ``DeprecationWarning``. Changes of behaviour are
-announced with a ``FutureWarning``. Code that runs on the last 3.x release without
-these warnings runs on 4.0.
-
-This page grows with every release that deprecates something.
-
-Turn the warnings into errors to find every use of the old names in a test suite:
+Version 4.0 removes the names that are deprecated in the 3.x releases, and the
+behaviours that 3.x announced with a ``FutureWarning`` change. An old name raises
+``AttributeError``, or ``TypeError`` for a keyword of a constructor, and the message
+names the replacement. Code that runs on 3.8 without these warnings runs on 4.0, so
+the simplest way to migrate is to run the code on 3.8 first, with the warnings turned
+into errors:
 
 .. code-block:: shell
 
-   $ pytest -W "error:.*it is removed in 4\.0:DeprecationWarning"
+   $ pytest -W "error:.*it is removed in 4\.0:DeprecationWarning" \
+            -W "error:.*from 4\.0:FutureWarning"
+
+Each section says in which version the old form was deprecated.
 
 
 Type variables
@@ -57,8 +58,8 @@ is now the base class of the cell types and has every method of ``PolyCell``, an
    * - ``GeometryProtocol``
      - ``CellGeometryProtocol``
 
-The attribute ``db`` of the cells returns the cells themselves, so ``cd.db`` and
-``cd.db.db`` still reach the data. Leave it out:
+In 3.x the attribute ``db`` of the cells returned the cells themselves, so ``cd.db``
+and ``cd.db.db`` still reached the data. It is removed in 4.0. Leave it out:
 
 .. list-table::
    :header-rows: 1
@@ -66,7 +67,7 @@ The attribute ``db`` of the cells returns the cells themselves, so ``cd.db`` and
    * - Old code
      - New code
    * - ``cd.db.nodes``
-     - ``cd.nodes``
+     - ``cd.connectivity``
    * - ``cd.db["key"]``, ``cd.db.db["key"]``
      - ``cd["key"]``
    * - ``cd.db.fields``, ``cd.db.db.fields``
@@ -74,10 +75,10 @@ The attribute ``db`` of the cells returns the cells themselves, so ``cd.db`` and
    * - ``cd.db.db`` for the Awkward array
      - ``cd.to_ak()``
 
-This is only about the cells. ``PointData.db`` is still the Awkward array of the points.
+``PointData.db`` is removed as well, see `Storage of point and cell data`_.
 
-A cell type with a data class of its own set it as ``data_class``. Such classes work
-until 4.0 with a warning. Derive the cell type from the data class instead:
+A cell type with a data class of its own set it as ``data_class``. From 4.0 on such a
+class raises ``TypeError``. Derive the cell type from the data class instead:
 
 .. code-block:: python
 
@@ -127,7 +128,7 @@ Hooks of subclasses
 ===================
 
 *Deprecated in 3.6.* The class attributes that subclasses of ``PolyData`` and
-``PointData`` override. Overriding the old ones works until 4.0.
+``PointData`` override. A subclass that overrides an old one raises ``TypeError``.
 
 .. list-table::
    :header-rows: 1
@@ -162,7 +163,7 @@ Fields of data classes
 *Deprecated in 3.7.* A data class declared its fields in ``_attr_map_``, which mapped
 the names of the properties to the internal names of the stored columns. It declares
 them in a nested ``Schema`` now, as ``FieldSpec`` instances, and every field gets a
-property. A class that still sets ``_attr_map_`` works until 4.0 with a warning.
+property. From 4.0 on a class that sets ``_attr_map_`` raises ``TypeError``.
 
 .. list-table::
    :header-rows: 1
@@ -194,7 +195,8 @@ Storage of point and cell data
 internal names (``"__x"``, ``"_topology"``, ...). Each field is a NumPy array now, a
 **core field** declared in the ``Schema`` of the class or a **user field** in
 ``data``. The two are kept apart, so a user field can have any name. The old forms
-work until 4.0, with a warning.
+warn in 3.x and raise from 4.0 on: an attribute that isn't declared raises
+``AttributeError``, also when it is set, and an internal name raises ``KeyError``.
 
 .. list-table::
    :header-rows: 1
@@ -223,17 +225,18 @@ Some behaviour changed with the storage:
 
 - Every write is validated against the spec of the field. The first write of a user
   field fixes its spec, its dtype and the shape of its values, and casts must be safe:
-  writing floats to the boolean ``activity`` raises ``TypeError``. Until 4.0,
-  ``pd[key] = value`` still replaces a user field with a value that doesn't fit it,
-  with a ``FutureWarning``; delete the field first to give it another spec.
+  writing floats to the boolean ``activity`` raises ``TypeError``. In 3.x,
+  ``pd[key] = value`` replaced a user field with a value that didn't fit it, with a
+  ``FutureWarning``; from 4.0 on it raises. Delete the field first to give it another
+  spec.
 - A single value stands in for every item, for example ``Q4(topology=..., t=0.5)``
   stores the thickness once. Reading it returns a read-only array.
-- Writing the internal name of a core field, such as ``cd["_id"] = ...``, raises
-  ``ValueError`` instead of overwriting the global indices. Until 4.0, ``data``
-  rejects every internal name of the attribute maps (``pd.data["__x"] = ...``,
-  ``cd.data["_topology"] = ...``), so that the files of 3.6 still read correctly.
-- Fields hold regular arrays. A ragged user field works until 4.0 with a
-  ``FutureWarning``, and reads as an Awkward array.
+- The internal names of 3.6 have no meaning from 4.0 on: ``cd["_id"] = ...`` stores a
+  user field named ``"_id"``. In 3.7 and 3.8 writing one raised ``ValueError``.
+- Fields hold regular arrays. A ragged user field warned in 3.7 and 3.8, and raises
+  ``ValueError`` from 4.0 on.
+- ``pd[0]``, indexing by position, raises ``TypeError``; ``name in pd`` and
+  ``pd[name]`` look at the user fields only.
 
 Names of the exported fields
 ----------------------------
@@ -259,9 +262,10 @@ you read:
      - its public name, ``"K"``
 
 Selecting fields by an internal name, as in ``cd.to_dataframe(fields=["_topology"])``
-or ``cd.to_numpy("_topology")``, still works until 4.0, with a ``DeprecationWarning``.
-A user field with the name of a core field is exported as ``"data.<name>"``.
-``from_parquet`` reads the files of 3.6 and of 3.7. The exports are built from the
+or ``cd.to_numpy("_topology")``, warned in 3.7 and 3.8, and raises ``KeyError`` from 4.0
+on. A user field with the name of a core field is exported as ``"data.<name>"``.
+``from_parquet`` reads the files of 3.7 and later; a parquet file of 3.6 is read by
+3.8, which writes it again with the new names. The exports are built from the
 arrays of the fields: ``to_ak`` returns regular dimensions (``3 * float64`` instead of
 ``var * float64``) and no longer goes through Python lists.
 
@@ -274,8 +278,8 @@ field from its spec. A field with location ``"cell"`` has the same value at ever
 of a cell, and a field with location ``"node"`` has a value at each node. In 3.6 the
 shape of the array decided: an array of shape ``(nE, nNE)`` was taken as values at the
 nodes. Such an array is a field with location ``"cell"`` now, with one value of shape
-``(nNE,)`` per cell. Until 4.0, ``pull`` still takes it as values at the nodes, with a
-``FutureWarning``; from 4.0 it is pulled as one value per cell. Store values at the
+``(nNE,)`` per cell. In 3.7 and 3.8 ``pull`` still took it as values at the nodes, with
+a ``FutureWarning``; from 4.0 on it is pulled as one value per cell. Store values at the
 nodes with their location:
 
 .. code-block:: python
@@ -322,8 +326,8 @@ for all of them, one for every cell, or a few frames that ``frame_index`` picks 
    * - ``mesh.rotate(...)``, ``mesh.spin(...)``, ``cd._rotate_(...)``
      - rotate the coordinates before building the mesh, see below
 
-Setting ``cd.frames`` and the rotations work until 4.0, with a
-``DeprecationWarning``. The rotations turn the points and the frames of the cells, but
+Setting ``cd.frames`` and the rotations warned in 3.8, and raise ``AttributeError``
+from 4.0 on. The rotations turned the points and the frames of the cells, but
 no data given in them, such as loads in the frames of the cells. Rotate the
 coordinates instead:
 
@@ -375,9 +379,10 @@ arrays, and a block outside of a mesh has no ids.
    * - ``mesh.cell_ids()``
      - ``mesh.id``
 
-Setting the ids works until 4.0 with a ``DeprecationWarning``, and the ids set are
-returned instead of the computed ones; from 4.0 on ``id`` is read-only. The files and
-pickles of earlier versions load with computed ids.
+Setting the ids warned in 3.8, and the ids set were returned instead of the computed
+ones; from 4.0 on ``id`` is read-only, and the ``id`` and ``i`` keywords of the
+constructors raise ``TypeError``. The files and pickles of earlier versions load with
+computed ids.
 
 
 Methods on a subtree
@@ -605,8 +610,8 @@ Labels
 
 *Since 3.6.* Cell types and container classes are registered by their ``label``. A
 label can belong to one cell type and one container class. If a class reuses the label
-of another one, it is not registered and a ``FutureWarning`` is issued; from 4.0 on it
-is an error. Give the class a label of its own:
+of another one, the class raises ``ValueError`` (a ``FutureWarning`` in 3.x, which
+left the class unregistered). Give the class a label of its own:
 
 .. code-block:: python
 

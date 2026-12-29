@@ -42,13 +42,7 @@ from ..typing import (
     CellDataT,
 )
 
-from .._deprecation import (
-    DeprecatedClassAttribute,
-    caller_stacklevel,
-    renamed_keyword,
-    warn_change,
-    warn_deprecated,
-)
+from .._deprecation import MIGRATION_GUIDE, reject_removed_keywords
 from ._state import deepcopy_from_state
 from .blockconfig import Attrs, BlockConfig, Style
 from .cascade import cascade, jagged_rows
@@ -56,7 +50,6 @@ from .pointdata import PointData
 from .registry import containers
 from .celldata import CellData
 from ..space import CartesianFrame, PointCloud
-from ..indexmanager import IndexManager
 from ..topoarray import TopologyArray
 
 from ..utils.topology.topo import inds_to_invmap_as_dict, remap_topo_1d
@@ -128,16 +121,6 @@ def _concatenate(arrays: list[ak.Array]) -> ak.Array:
     return ak.concatenate(filled)
 
 
-def _warn_rotation(name: str) -> None:
-    warn_change(
-        f"`PolyData.{name}` is deprecated; it is removed in 4.0. It turns the points "
-        "and the frames of the cells, but no data given in them. Rotate the coordinates "
-        "before building the mesh, for example with `PointCloud(x).rotate(...)`",
-        DeprecationWarning,
-        stacklevel=caller_stacklevel(),
-    )
-
-
 # the representations of PyVista, which used to be set with the keyword `style`
 _PYVISTA_REPRESENTATIONS = ("surface", "wireframe", "points", "points_gaussian")
 
@@ -165,8 +148,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
     celldata: Union[CellData, PointData], Optional
         A CellData instance, or a PointData instance if the first argument is a
         CellData. Default is None.
-    pd, cd: Optional
-        Deprecated, use `pointdata` and `celldata`.
 
     Examples
     --------
@@ -213,26 +194,19 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
     pointdata_class: ClassVar[type[PointData]] = PointData
     # the model of `config` from 4.0 on
     config_class: ClassVar[type[BlockConfig]] = BlockConfig
-    # set by subclasses that use the deprecated `_point_array_class_`
-    _pointcloud_class_: ClassVar[type[PointCloud] | None] = None
-
-    _point_class_ = DeprecatedClassAttribute("pointdata_class")
-    _point_array_class_ = DeprecatedClassAttribute("pointdata_class.pointcloud_class")
     _frame_class_ = CartesianFrame
 
     def __init_subclass__(cls, **kwargs) -> NoneType:
         super().__init_subclass__(**kwargs)
         for old, new in (
             ("_point_class_", "pointdata_class"),
-            ("_point_array_class_", "_pointcloud_class_"),
+            ("_point_array_class_", "pointdata_class.pointcloud_class"),
         ):
             if old in cls.__dict__:
-                warn_deprecated(
-                    f"{cls.__name__}.{old}",
-                    PolyData.__dict__[old].new,
+                raise TypeError(
+                    f"`{cls.__name__}.{old}` was removed in 4.0, use `{new}`. See "
+                    f"{MIGRATION_GUIDE}."
                 )
-                setattr(cls, new, cls.__dict__[old])
-                delattr(cls, old)
         if not (
             isinstance(cls.config_class, type)
             and issubclass(cls.config_class, BlockConfig)
@@ -247,13 +221,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         pointdata: Optional[Union[PointData, CellData, NoneType]] = None,
         celldata: Optional[Union[CellData, PointData, NoneType]] = None,
         *args,
-        pd: Optional[Union[PointData, CellData, NoneType]] = None,
-        cd: Optional[Union[CellData, PointData, NoneType]] = None,
         **kwargs,
     ):
-        pointdata = renamed_keyword(self, "pd", pd, "pointdata", pointdata)
-        celldata = renamed_keyword(self, "cd", cd, "celldata", celldata)
-
+        reject_removed_keywords(
+            type(self).__name__, kwargs, {"pd": "pointdata", "cd": "celldata"}
+        )
         self._reset_point_data()
         self._reset_cell_data()
         self._parent = None
@@ -457,14 +429,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._clear_cache_()
 
     @property
-    def pd(self) -> PointDataT:
-        """
-        Deprecated, use :attr:`pointdata`.
-        """
-        warn_deprecated("PolyData.pd", "PolyData.pointdata")
-        return self.pointdata
-
-    @property
     def celldata(self) -> CellDataT:
         """
         Returns the attached celldata.
@@ -482,14 +446,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         if isinstance(cd, CellData):
             self._celldata.container = self
         self._clear_cache_()
-
-    @property
-    def cd(self) -> CellDataT:
-        """
-        Deprecated, use :attr:`celldata`.
-        """
-        warn_deprecated("PolyData.cd", "PolyData.celldata")
-        return self.celldata
 
     def lock(self: PolyDataT, create_mappers: bool = False) -> PolyDataT:
         """
@@ -1169,31 +1125,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             values["backend_options"] = options
         return style_class.model_validate(deepcopy(values))
 
-    @property
-    def pim(self) -> IndexManager | NoneType:
-        """
-        Deprecated. The ids of the points are computed from the blocks since 3.8; it
-        returns an index manager that hands out the ids after the last point of the
-        mesh, on the root only.
-        """
-        warn_deprecated("PolyData.pim", "PolyData.pointdata.id")
-        if not self.is_root():
-            return None
-        n = sum(len(b.pointdata) for b in self.pointblocks(inclusive=True))
-        return IndexManager(start=n)
-
-    @property
-    def cim(self) -> IndexManager | NoneType:
-        """
-        Deprecated. The ids of the cells are computed from the blocks since 3.8; it
-        returns an index manager that hands out the ids after the last cell of the
-        mesh, on the root only.
-        """
-        warn_deprecated("PolyData.cim", "PolyData.id")
-        if not self.is_root():
-            return None
-        return IndexManager(start=self.number_of_cells())
-
     def _clear_cache_(self) -> NoneType:
         """Drops the results cached on the root, after the data of a block changed."""
         if "_cache_" not in self.__dict__:
@@ -1596,7 +1527,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             coords, inds = x[inds, :], inds_
             pointcloud_class = type(x)
         else:
-            pointcloud_class = self._pointcloud_class_
+            pointcloud_class = None
             coords, inds = [], []
             for pb in self.pointblocks(inclusive=True):
                 if pointcloud_class is None:
@@ -1832,16 +1763,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         """
         return self._cell_ids_().astype(np.int64, copy=False)
 
-    def cell_ids(self) -> ndarray:
-        """
-        Returns the ids of the cells along the walk.
-
-        .. deprecated:: 3.8
-            Use :attr:`id`.
-        """
-        warn_deprecated("PolyData.cell_ids()", "PolyData.id")
-        return self.id
-
     @cascade(reduce="concat")
     def _celltypes_(self) -> ndarray:
         return np.full(len(self.celldata), self.celldata.label)
@@ -1959,17 +1880,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             return np.concatenate(values)
         return jagged_rows(values)
 
-    def cell_indices(self) -> ndarray:  # pragma: no cover
-        """
-        Returns the indices of the cells along the walk.
-        """
-        warnings.warn(
-            "The method 'cell_indices' is deprecated and will be removed in a future version. "
-            "Use 'id' instead.",
-            DeprecationWarning,
-        )
-        return self.id
-
     def detach(self: PolyDataT, nummrg: bool = False) -> PolyDataT:
         """
         Returns a detached version of the mesh.
@@ -1984,17 +1894,14 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         l0 = len(self.address)
 
         if self.celldata is not None:
-            db = deepcopy(self.celldata)
-            cd = self.celltype(container=polydata, db=db)
+            cd = _detached_copy(self.celldata)
             polydata.celldata = cd
             polydata.celltype = self.celltype
 
         for cb in self.cellblocks(inclusive=False):
             addr = cb.address
             if len(addr) > l0:
-                db = deepcopy(cb.celldata)
-                cd = cb.celltype(container=polydata, db=db)
-                assert cd is not None
+                cd = _detached_copy(cb.celldata)
                 polydata[addr[l0:]] = PolyData(None, cd)
                 assert polydata[addr[l0:]].celldata is not None
 
@@ -2011,7 +1918,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         topo = self.topology()
         inds = np.unique(topo)
         pointtype = self.pointdata_class
-        self.pointdata = pointtype(db=self.pointdata._take(inds))
+        columns = self.pointdata._take(inds)
+        frame = self.pointdata.frame
+        self.pointdata = pointtype(x=columns.pop("x"), frame=frame, fields=columns)
         imap = inds_to_invmap_as_dict(inds)
         [cb.rewire(imap=imap) for cb in self.cellblocks(inclusive=True)]
         return self
@@ -2053,105 +1962,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             subject.pointdata.x = pc.array
         else:  # pragma: no cover
             raise Exception("This is only for blocks with a point source.")
-        return subject
-
-    def rotate(self: PolyDataT, *args, inplace: bool = True, **kwargs) -> PolyDataT:
-        """
-        Rotates and returns the object. Positional and keyword arguments
-        not listed here are forwarded to :class:`sigmaepsilon.math.linalg.frame.ReferenceFrame`
-
-        .. deprecated:: 3.8
-            Removed in 4.0. It turns the points and the frames of the cells, but no
-            data given in them. Rotate the coordinates before building the mesh,
-            for example with :meth:`~sigmaepsilon.mesh.space.PointCloud.rotate`.
-
-        Parameters
-        ----------
-        *args
-            Forwarded to :class:`sigmaepsilon.math.linalg.frame.ReferenceFrame`.
-        inplace: bool, Optional
-            If True, the transformation is done on the instance, otherwise
-            a deep copy is created first. Default is True.
-        **kwargs
-            Forwarded to :class:`sigmaepsilon.math.linalg.frame.ReferenceFrame`.
-
-        Examples
-        --------
-        Download the Stanford bunny and rotate it about global Z with 90 degrees:
-
-        >>> from sigmaepsilon.mesh.downloads import download_bunny
-        >>> import numpy as np
-        >>> bunny = download_bunny(tetra=False, read=True)
-        >>> import warnings
-        >>> with warnings.catch_warnings():
-        ...     warnings.simplefilter("ignore", DeprecationWarning)
-        ...     bunny.rotate("Space", [0, 0, np.pi/2], "xyz")
-        PolyData({5: PolyData({})})
-
-        """
-        _warn_rotation("rotate")
-        subject = self if inplace else self.deepcopy()
-
-        if subject.is_source():
-            pc = subject.points()
-            source = subject
-        else:  # pragma: no cover
-            raise Exception("This is only for blocks with a point source.")
-
-        pc.rotate(*args, **kwargs)
-        subject._rotate_attached_cells_(*args, **kwargs)
-        source.pointdata.x = pc.show(subject.frame)
-
-        return subject
-
-    def spin(self: PolyDataT, *args, inplace: bool = True, **kwargs) -> PolyDataT:
-        """
-        Like rotate, but rotation happens around centroidal axes. Positional and keyword
-        arguments not listed here are forwarded to :class:`sigmaepsilon.math.linalg.frame.ReferenceFrame`
-
-        .. deprecated:: 3.8
-            Removed in 4.0, like :meth:`rotate`.
-
-        Parameters
-        ----------
-        *args
-            Forwarded to :class:`sigmaepsilon.math.linalg.frame.ReferenceFrame`.
-        inplace: bool, Optional
-            If True, the transformation is done on the instance, otherwise
-            a deep copy is created first. Default is True.
-        **kwargs
-            Forwarded to :class:`sigmaepsilon.math.linalg.frame.ReferenceFrame`.
-
-        Examples
-        --------
-        Download the Stanford bunny and spin it about global Z with 90 degrees:
-
-        >>> from sigmaepsilon.mesh.downloads import download_bunny
-        >>> import numpy as np
-        >>> bunny = download_bunny(tetra=False, read=True)
-        >>> import warnings
-        >>> with warnings.catch_warnings():
-        ...     warnings.simplefilter("ignore", DeprecationWarning)
-        ...     bunny.spin("Space", [0, 0, np.pi/2], "xyz")
-        PolyData({5: PolyData({})})
-
-        """
-        _warn_rotation("spin")
-        subject = self if inplace else self.deepcopy()
-
-        if subject.is_source():
-            pc = subject.points()
-            source = subject
-        else:  # pragma: no cover
-            raise Exception("This is only for blocks with a point source.")
-
-        center = pc.center()
-        pc.centralize()
-        pc.rotate(*args, **kwargs)
-        pc.move(center)
-        subject._rotate_attached_cells_(*args, **kwargs)
-        source.pointdata.x = pc.show(subject.frame)
-
         return subject
 
     def cells_at_nodes(self, *args, **kwargs) -> Iterable:
@@ -2521,10 +2331,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
         return nodal_distribution_factors(topo, weights)
 
-    def _rotate_attached_cells_(self, *args, **kwargs):
-        for block in self.cellblocks(inclusive=True):
-            block.celldata._rotate_frames_(*args, **kwargs)
-
     def _in_all_pointdata_(self, key: str) -> bool:
         blocks = self.pointblocks(inclusive=True)
         return all(list(map(lambda b: key in b.pointdata.fields, blocks)))
@@ -2765,6 +2571,12 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
 
 containers.register(PolyData)
+
+
+def _detached_copy(celldata: CellData) -> CellData:
+    """A copy of cell data without its points, for a block of another mesh."""
+    memo = {id(celldata.pointdata): None}
+    return deepcopy(celldata, memo)
 
 
 def _check_block(key: Any, value: Any) -> None:

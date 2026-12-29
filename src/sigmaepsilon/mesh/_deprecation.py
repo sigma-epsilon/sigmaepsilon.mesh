@@ -8,25 +8,20 @@ replacement, the version that removes the old form and the migration guide.
 import os
 import sys
 import warnings
-from importlib import import_module
 from types import NoneType
-from typing import Any, Callable
 
 __all__ = [
     "MIGRATION_GUIDE",
     "warn_deprecated",
-    "deprecated_names",
-    "renamed_keyword",
-    "DeprecatedClassAttribute",
-    "RenamedProperty",
     "warn_change",
     "caller_stacklevel",
+    "reject_removed_keywords",
 ]
 
 _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__)) + os.sep
 
 MIGRATION_GUIDE = "https://sigmaepsilonmesh.readthedocs.io/en/latest/migration.html"
-REMOVED_IN = "4.0"
+REMOVED_IN = "5.0"
 
 
 def warn_deprecated(old: str, new: str | NoneType = None, *, stacklevel: int = 2):
@@ -57,7 +52,8 @@ def warn_change(
     message: str, category: type[Warning] = FutureWarning, *, stacklevel: int = 2
 ):
     """
-    Warns about a use that keeps working in 3.x but changes or raises in 4.0.
+    Warns about a use that keeps working for now but changes or raises in the next
+    major version.
 
     Parameters
     ----------
@@ -90,131 +86,35 @@ def caller_stacklevel() -> int:
     return level
 
 
-def deprecated_names(
-    module: str, names: dict[str, tuple[str, str]]
-) -> Callable[[str], Any]:
+def reject_removed_keywords(
+    owner: str, kwargs: dict, removed: dict[str, str | NoneType]
+) -> NoneType:
     """
-    Returns a function to be used as the `__getattr__` of a module, which resolves
-    the old names to the new objects and warns.
+    Raises `TypeError` for a keyword of a constructor that was removed in 4.0, which
+    would otherwise end up among the keywords the constructor stores as fields or
+    items.
 
     Parameters
     ----------
-    module: str
-        The name of the module with the old names.
-    names: dict[str, tuple[str, str]]
-        Maps the old names to the module and the name of the new objects. The
-        modules are only imported when an old name is used.
+    owner: str
+        The name of the class.
+    kwargs: dict
+        The keywords of the call.
+    removed: dict[str, str | None]
+        Maps the removed keywords to their replacements, None if there is none.
+
+    Examples
+    --------
+    >>> from sigmaepsilon.mesh._deprecation import reject_removed_keywords
+    >>> reject_removed_keywords("PointData", {"coords": None}, {"coords": "x"})
+    Traceback (most recent call last):
+    ...
+    TypeError: `PointData(coords=...)` was removed in 4.0, use `x`. See https://sigmaepsilonmesh.readthedocs.io/en/latest/migration.html.
     """
-
-    def __getattr__(name: str) -> Any:
-        if name not in names:
-            raise AttributeError(f"module {module!r} has no attribute {name!r}")
-        new_module, new_name = names[name]
-        warn_deprecated(f"{module}.{name}", f"{new_module}.{new_name}")
-        return getattr(import_module(new_module), new_name)
-
-    return __getattr__
-
-
-def renamed_keyword(
-    instance: Any, old: str, old_value: Any, new: str, new_value: Any
-) -> Any:
-    """
-    Returns the value of a renamed keyword of a constructor, and warns if it was given
-    with its old name. To be called from `__init__`.
-
-    Parameters
-    ----------
-    instance: Any
-        The object being created. The warning points at the line that creates it, also
-        if a subclass has its own `__init__`.
-    old, new: str
-        The old and the new name of the keyword.
-    old_value, new_value: Any
-        The values given with the names, `None` if there isn't any.
-
-    Raises
-    ------
-    TypeError
-        If the value is given with both names.
-    """
-    if old_value is None:
-        return new_value
-
-    if new_value is not None:
-        raise TypeError(f"Use '{new}' only, '{old}' is its deprecated name.")
-
-    stacklevel = 2
-    frame = sys._getframe(1)
-    while (
-        frame.f_back is not None
-        and frame.f_code.co_name == "__init__"
-        and frame.f_locals.get("self") is instance
-    ):
-        frame = frame.f_back
-        stacklevel += 1
-
-    name = type(instance).__name__
-    warn_deprecated(f"{name}({old}=...)", f"{name}({new}=...)", stacklevel=stacklevel)
-    return old_value
-
-
-class DeprecatedClassAttribute:
-    """
-    A renamed attribute of a class. Reading it warns and returns the value of the new
-    one.
-
-    Parameters
-    ----------
-    new: str
-        The path of the new attribute, relative to the class.
-    """
-
-    def __init__(self, new: str):
-        self.new = new
-
-    def __set_name__(self, owner: type, name: str) -> NoneType:
-        self.name = name
-
-    def __get__(self, instance: Any, owner: type) -> Any:
-        warn_deprecated(f"{owner.__name__}.{self.name}", f"{owner.__name__}.{self.new}")
-        value = owner
-        for name in self.new.split("."):
-            value = getattr(value, name)
-        return value
-
-
-class RenamedProperty:
-    """
-    A renamed attribute of instances. Reading and assigning it warn, and use the new
-    attribute.
-
-    Parameters
-    ----------
-    new: str
-        The name of the new attribute.
-    """
-
-    def __init__(self, new: str):
-        self.new = new
-
-    def __set_name__(self, owner: type, name: str) -> NoneType:
-        self.owner = owner.__name__
-        self.name = name
-
-    def __get__(self, instance: Any, owner: type) -> Any:
-        if instance is None:
-            return self
-        warn_deprecated(f"{self.owner}.{self.name}", f"{self.owner}.{self.new}")
-        return getattr(instance, self.new)
-
-    def __set__(self, instance: Any, value: Any) -> NoneType:
-        # an assignment can pass through the `__setattr__` of the class first
-        stacklevel = 2
-        frame = sys._getframe(1)
-        while frame.f_back is not None and frame.f_code.co_name == "__setattr__":
-            frame = frame.f_back
-            stacklevel += 1
-        old, new = f"{self.owner}.{self.name}", f"{self.owner}.{self.new}"
-        warn_deprecated(old, new, stacklevel=stacklevel)
-        setattr(instance, self.new, value)
+    for name, new in removed.items():
+        if name in kwargs:
+            replacement = "" if new is None else f", use `{new}`"
+            raise TypeError(
+                f"`{owner}({name}=...)` was removed in 4.0{replacement}. "
+                f"See {MIGRATION_GUIDE}."
+            )

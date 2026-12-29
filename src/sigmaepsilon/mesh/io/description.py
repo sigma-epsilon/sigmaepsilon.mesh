@@ -137,19 +137,12 @@ class _Writer:
 
     def fields(self, holder: Any, prefix: str) -> dict[str, list]:
         store: FieldStore = holder._store
-        ragged = getattr(holder, "_ragged_", None)
-        if ragged:
-            raise TypeError(
-                f"the user fields {sorted(ragged)} of {type(holder).__name__} are "
-                "ragged, which can't be saved; fields hold regular arrays"
-            )
         schema = type(holder).Schema
         core, data = [], []
         for is_core, name in store.keys():
             spec = store.spec(name, is_core)
             if not spec.persist or (is_core and name == "id"):
-                # ids are computed from the place of the block, set ones are removed
-                # in 4.0
+                # ids are computed from the place of the block
                 continue
             kind = "core" if is_core else "data"
             entry = {
@@ -291,7 +284,7 @@ def to_dict(mesh: PolyData) -> dict[str, Any]:
     ------
     TypeError
         If a key of a block isn't a string or an integer, a configuration holds
-        values that aren't JSON values, a class has no label, or a field is ragged.
+        values that aren't JSON values, or a class has no label.
     ValueError
         If the cells of the subtree refer to points outside of it.
     """

@@ -103,16 +103,16 @@ def test_node_values_are_averaged():
     assert np.allclose(pulled[shared], 2.0)
 
 
-def test_a_cell_field_with_one_value_per_node_reads_as_in_3_6_with_a_warning():
+def test_a_cell_field_with_one_value_per_node_is_pulled_per_cell():
     frame = CartesianFrame(dim=3)
     coords, topo = grid(size=(2, 1), shape=(2, 1), eshape="Q4")
     mesh = PolyData(PointData(x=coords, frame=frame), Q4(topology=topo, frames=frame))
-    values = np.array([[0.0, 0.0, 0.0, 0.0], [4.0, 4.0, 4.0, 4.0]])
-    mesh.celldata["s"] = values  # location "cell", shape (4,)
-    with pytest.warns(FutureWarning, match='location="node"'):
-        pulled = mesh.pointdata.pull("s")
+    values = np.array([[0.0, 1.0, 2.0, 3.0], [4.0, 5.0, 6.0, 7.0]])
+    mesh.celldata["s"] = values  # location "cell", one value of shape (4,) per cell
+    pulled = mesh.pointdata.pull("s")
+    assert pulled.shape == (len(coords), 4)
     mesh.celldata.data.set("s_node", values, location="node")
-    assert np.allclose(pulled, mesh.pointdata.pull("s_node"))
+    assert mesh.pointdata.pull("s_node").shape == (len(coords),)
 
 
 def test_master_fields_are_not_pulled():
@@ -123,11 +123,10 @@ def test_master_fields_are_not_pulled():
         mesh.pointdata.pull("state")
 
 
-def test_pulling_by_an_internal_name_warns():
+def test_pulling_by_an_internal_name_raises():
     mesh = _mesh()
-    with pytest.warns(DeprecationWarning, match="internal name '__x'"):
-        x = mesh["left"].celldata.pull("__x")
-    assert x.shape == (1, 8, 3)
+    with pytest.raises(KeyError):
+        mesh["left"].celldata.pull("__x")
 
 
 def test_cell_data_pull():

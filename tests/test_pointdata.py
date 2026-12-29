@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 import numpy as np
 import unittest
-from awkward import Array, Record
+from awkward import Array
 
 from sigmaepsilon.core.testing import SigmaEpsilonTestCase
 from sigmaepsilon.math.linalg import FrameLike
@@ -31,20 +31,9 @@ class TestPointData(SigmaEpsilonTestCase):
             ValueError, setattr, pd, "activity", np.ones((nP - 1), dtype=bool)
         )
 
-        # setting the ids is deprecated, they are computed in a mesh
-        with self.assertWarns(DeprecationWarning):
-            pd.id = np.arange(nP)
-            self.assertTrue(pd.has_id)
-            self.assertRaises(TypeError, setattr, pd, "id", "a")
-            self.assertRaises(
-                TypeError, setattr, pd, "id", np.ones((nP), dtype=float)
-            )
-            self.assertRaises(
-                ValueError, setattr, pd, "id", np.ones((nP, 2), dtype=int)
-            )
-            self.assertRaises(
-                ValueError, setattr, pd, "id", np.ones((nP - 1), dtype=int)
-            )
+        # the ids are computed in a mesh, they can't be set
+        self.assertRaises(AttributeError, setattr, pd, "id", np.arange(nP))
+        self.assertFalse(pd.has_id)
 
         pd.x = coords
         self.assertTrue(pd.has_x)
@@ -52,17 +41,15 @@ class TestPointData(SigmaEpsilonTestCase):
         self.assertRaises(ValueError, setattr, pd, "x", np.zeros((3, 3, 3)))
 
         self.assertIsInstance(pd.x, np.ndarray)
-        with self.assertWarns(DeprecationWarning):
-            self.assertTrue(np.all(pd["x"] == coords))
+        self.assertRaises(KeyError, pd.__getitem__, "x")
 
     def test_core_keywords(self):
         x = np.zeros((3, 3))
-        with self.assertWarns(DeprecationWarning):
-            pd = PointData(x=x, activity=True, id=np.arange(3) + 10)
-        self.assertEqual(list(pd.core), ["x", "activity", "id"])
+        pd = PointData(x=x, activity=True)
+        self.assertEqual(list(pd.core), ["x", "activity"])
         self.assertTrue(pd.core.is_uniform("activity"))
         self.assertTrue(np.all(pd.activity))
-        self.assertTrue(np.all(pd.id == [10, 11, 12]))
+        self.assertIsNone(pd.id)
 
 
 class TestPointDataMagicFunctions(SigmaEpsilonTestCase):
@@ -70,7 +57,9 @@ class TestPointDataMagicFunctions(SigmaEpsilonTestCase):
         A = CartesianFrame(dim=3)
         coords, *_ = triangulate(size=(100, 100), shape=(4, 4))
         pd = PointData(x=coords, frame=A)
-        self.assertIn("x", pd)
+        # `in` looks at the user fields, like `pd[...]`
+        self.assertNotIn("x", pd)
+        self.assertIn("x", pd.core)
 
         x = np.array([[0.0, 0.0, 0.0]], dtype=float)
         pd = PointData(x=x)
@@ -89,9 +78,8 @@ class TestPointDataMagicFunctions(SigmaEpsilonTestCase):
 
         x = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], dtype=float)
         pd = PointData(x=x)
-        with self.assertWarns(FutureWarning):
+        with self.assertRaises(ValueError):
             pd["random_data"] = [[0.0], [0.0, 0.0]]
-        self.assertEqual(pd["random_data"].to_list(), [[0.0], [0.0, 0.0]])
 
         with self.assertRaises(TypeError) as cm:
             pd["random_data"] = "_"
@@ -107,10 +95,8 @@ class TestPointDataMagicFunctions(SigmaEpsilonTestCase):
         pd["random_data"] = [1.0]
 
         self.assertTrue(len(pd["random_data"]) == 1)
-        with self.assertWarns(DeprecationWarning):
-            self.assertTrue(len(pd["x"]) == 1)
-        with self.assertWarns(DeprecationWarning):
-            self.assertIsInstance(pd[0], Record)
+        self.assertRaises(KeyError, pd.__getitem__, "x")
+        self.assertRaises(TypeError, pd.__getitem__, 0)
 
     def test_hasattr(self):
         x = np.array([[0.0, 0.0, 0.0]], dtype=float)
@@ -118,8 +104,7 @@ class TestPointDataMagicFunctions(SigmaEpsilonTestCase):
         pd["random_data"] = [1.0]
 
         self.assertTrue(hasattr(pd, "x"))
-        with self.assertWarns(FutureWarning):
-            self.assertTrue(hasattr(pd, "random_data"))
+        self.assertFalse(hasattr(pd, "random_data"))
 
     def test_getattr(self):
         x = np.array([[10.0, 110.0, 50.0]], dtype=float)
@@ -130,10 +115,8 @@ class TestPointDataMagicFunctions(SigmaEpsilonTestCase):
 
         self.assertTrue(np.allclose(getattr(pd, "x"), x))
         self.assertTrue(np.allclose(pd.data["random_data"], random_data))
-        with self.assertWarns(FutureWarning):
-            self.assertTrue(np.allclose(pd.random_data, random_data))
-        with self.assertWarns(DeprecationWarning):
-            self.assertTrue(np.allclose(pd["random_data"].to_numpy(), random_data))
+        self.assertRaises(AttributeError, getattr, pd, "random_data")
+        self.assertTrue(np.allclose(pd["random_data"], random_data))
 
 
 class TestPointDataExports(SigmaEpsilonTestCase):

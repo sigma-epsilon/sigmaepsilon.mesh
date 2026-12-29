@@ -319,25 +319,10 @@ class TestEdges:
         assert view.id is None
         assert copy(beams.celldata).id is None
 
-    def test_ids_stored_before_3_8_are_dropped_on_load(self):
+    def test_ids_stored_before_4_0_are_dropped_on_load(self):
         cells = L2(topology=np.array([[0, 1]]), A=1.0)
-        cells._store.write("id", np.array([7]), core=True)  # as 3.7 stored it
+        cells._store.write("id", np.array([7]), core=True)  # as 3.x stored it
         state = dict(cells.__getstate__())
-        state.pop("_id_set_", None)
         restored = L2.__new__(L2)
         restored.__setstate__(state)
         assert not restored._store.has_value("id", True)
-
-
-class TestIndexManagers:
-    def test_pim_and_cim_hand_out_ids_after_the_mesh(self, mesh: PolyData):
-        with pytest.warns(DeprecationWarning, match="PolyData.pim"):
-            assert mesh.pim.generate() == 12
-        with pytest.warns(DeprecationWarning, match="PolyData.cim"):
-            assert mesh.cim.generate() == 9
-
-    def test_pim_and_cim_are_none_below_the_root(self, mesh: PolyData):
-        with pytest.warns(DeprecationWarning):
-            assert mesh["Structure"].pim is None
-        with pytest.warns(DeprecationWarning):
-            assert mesh["Structure"].cim is None

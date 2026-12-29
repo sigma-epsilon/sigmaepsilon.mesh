@@ -17,7 +17,6 @@ from sigmaepsilon.mesh import (
     triangulate,
 )
 from sigmaepsilon.mesh.cells import H8, L2, T3
-from sigmaepsilon.mesh.data.akwrapper import AkWrapper
 from sigmaepsilon.mesh.grid import grid
 
 ROUND_TRIPS = {
@@ -145,8 +144,7 @@ def test_copy_is_independent(mesh: PolyData, round_trip):
     result["parts"].config.attrs.supplier["name"] = "timber"
     result["parts", "beams"].config.style.color = "blue"
     del result["plate"]
-    with pytest.warns(DeprecationWarning, match="removed in 4.0"):
-        result.rotate("Space", [0, 0, 1.0], "XYZ")
+    result.pointdata.x = result.pointdata.x + 1.0
 
     assert not np.allclose(result.pointdata.x, x)
     assert np.array_equal(mesh.pointdata.x, x)
@@ -205,11 +203,12 @@ def test_block_without_point_data_shortcut(mesh: PolyData, round_trip):
     assert result["plate"].source() is result
 
 
-def test_ids_set_by_the_user_are_kept(mesh: PolyData, round_trip):
-    with pytest.warns(DeprecationWarning, match="it is removed in 4.0"):
-        mesh.pointdata.id = np.arange(100, 112)
+def test_ids_are_computed_again(mesh: PolyData, round_trip):
+    result = round_trip(mesh)
 
-    assert np.array_equal(round_trip(mesh).pointdata.id, np.arange(100, 112))
+    assert np.array_equal(result.pointdata.id, mesh.pointdata.id)
+    assert np.array_equal(result.id, mesh.id)
+    assert not result.pointdata._store.has_value("id", True)
 
 
 def test_copy_of_a_locked_mesh_is_not_locked(mesh: PolyData, round_trip):
@@ -250,26 +249,16 @@ def test_cells(mesh: PolyData, round_trip):
     assert result.volume() == pytest.approx(cells.volume())
 
 
-def test_wrapper(round_trip):
-    with pytest.warns(DeprecationWarning, match="AkWrapper"):
-        wrapper = AkWrapper(fields={"a": np.arange(3)})
-
-    assert type(round_trip(wrapper)) is AkWrapper
-    assert_same_fields(wrapper, round_trip(wrapper))
-
-
 def test_additional_attributes(mesh: PolyData, round_trip):
     mesh.note = ["a"]
-    # attributes that store no data warn, and raise from 4.0
-    with pytest.warns(FutureWarning, match="undeclared attribute"):
-        mesh.pointdata.note = ["b"]
-    with pytest.warns(FutureWarning, match="undeclared attribute"):
-        mesh["plate"].celldata.note = ["c"]
+    # private attributes of point and cell data, public ones raise
+    mesh.pointdata._note = ["b"]
+    mesh["plate"].celldata._note = ["c"]
     result = round_trip(mesh)
 
     assert result.note == ["a"] and result.note is not mesh.note
-    assert result.pointdata.note == ["b"]
-    assert result["plate"].celldata.note == ["c"]
+    assert result.pointdata._note == ["b"]
+    assert result["plate"].celldata._note == ["c"]
 
 
 def test_shallow_copy_shares_the_data(mesh: PolyData):

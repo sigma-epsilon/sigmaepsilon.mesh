@@ -48,10 +48,7 @@ of a subtree, in tree order.
 Storage
 -------
 
-The common base of point and cell data, and the compatibility with the storage of version 3.6.
+The common base of point and cell data.
 
 .. automodule:: sigmaepsilon.mesh.data.holder
     :members: FieldHolder
-
-.. automodule:: sigmaepsilon.mesh.data.compat
-    :members: LegacyArray, LegacyRecord, GuardedUserFields

@@ -67,23 +67,19 @@ def test_base_label_follows_from_the_inheritance():
     assert "Mesh" not in celltypes and "H8_Solid" not in containers
 
 
-def test_duplicate_label_warns_and_keeps_the_first_class():
-    with pytest.warns(
-        FutureWarning, match="already belongs to the cell type"
-    ) as record:
+def test_duplicate_label_raises_and_keeps_the_first_class():
+    with pytest.raises(ValueError, match="already belongs to the cell type"):
 
         class Other(H8):
             label = "H8"
 
-    assert record[0].filename == __file__
     assert celltypes["H8"] is H8
 
-    with pytest.warns(FutureWarning, match="container class") as record:
+    with pytest.raises(ValueError, match="container class"):
 
         class OtherMesh(PolyData):
             label = "PolyData"
 
-    assert record[0].filename == __file__
     assert containers["PolyData"] is PolyData
 
 

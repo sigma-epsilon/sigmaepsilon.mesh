@@ -28,7 +28,7 @@ def test_names_of_the_exports(cells: H8):
     assert cells.to_ak().fields == cells.fields
 
 
-def test_a_user_field_with_the_name_of_a_core_field(cells: H8):
+def test_a_user_field_with_the_name_of_a_core_field(cells: H8, tmp_path):
     cells.data["activity"] = np.array([0.5, 0.5])
     cells.data["frames"] = np.array([1, 2])
     cells.data["data.x"] = np.array([3, 4])
@@ -39,7 +39,9 @@ def test_a_user_field_with_the_name_of_a_core_field(cells: H8):
     assert np.array_equal(exported["activity"], [True, True])
     assert np.array_equal(exported["data.activity"], [0.5, 0.5])
 
-    copy = H8(wrap=cells.to_ak())
+    path = str(tmp_path / "cells.parquet")
+    cells.to_parquet(path)
+    copy = H8.from_parquet(path)
     assert copy.fields == cells.fields
     assert np.array_equal(copy.data["data.x"], [3, 4])
     assert np.array_equal(copy.activity, [True, True])
@@ -76,28 +78,21 @@ def test_parquet_round_trip(cells: H8, tmp_path):
     assert np.array_equal(read.data["load"], cells.data["load"])
 
 
-def test_parquet_files_of_version_3_6(tmp_path):
+def test_parquet_files_of_version_3_6_raise(tmp_path):
     path = str(tmp_path / "points.parquet")
     x = np.arange(6, dtype=float).reshape(2, 3)
     columns = {"__x": x, "__activity": np.array([True, False]), "T": np.ones(2)}
     ak.to_parquet(ak.zip(columns, depth_limit=1), path)
 
-    read = PointData.from_parquet(path)
-
-    assert read.fields == ["x", "activity", "T"]
-    assert np.array_equal(read.x, x)
-    assert np.array_equal(read.activity, [True, False])
+    with pytest.raises(ValueError, match="no column 'x'.*version 3.8"):
+        PointData.from_parquet(path)
 
 
-def test_internal_names_select_with_a_warning(cells: H8):
-    with pytest.warns(DeprecationWarning, match=r"internal name '_topology'.*4\.0"):
-        exported = cells.to_dict(fields=["_topology"])
-    assert list(exported) == ["connectivity"]
-
-    with pytest.warns(DeprecationWarning, match=r"use 'connectivity'"):
-        assert np.array_equal(cells.to_numpy("_topology"), cells.connectivity)
+def test_internal_names_of_3_6_are_unknown(cells: H8):
     with pytest.raises(KeyError):
-        cells.to_dict(fields=["_unknown"])
+        cells.to_dict(fields=["_topology"])
+    with pytest.raises(KeyError):
+        cells.to_numpy("_topology")
 
 
 def test_the_mesh_concatenates_the_columns_of_the_blocks():

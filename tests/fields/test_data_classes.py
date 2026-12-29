@@ -94,12 +94,10 @@ def test_uniform_core_fields():
 def test_constructor_keywords_are_the_names_of_the_schema():
     topology = np.array([[0, 1], [1, 2]])
 
-    with pytest.warns(DeprecationWarning, match="it is removed in 4.0"):
-        cells = L2(connectivity=topology, A=np.array([1.0, 2.0]), id=np.array([5, 6]))
+    cells = L2(connectivity=topology, A=np.array([1.0, 2.0]))
 
     assert np.array_equal(cells.connectivity, topology)
     assert np.array_equal(cells.A, [1.0, 2.0])
-    assert np.array_equal(cells.id, [5, 6])
     with pytest.raises(TypeError, match="one of 'topology' and 'connectivity'"):
         L2(topology=topology, connectivity=topology)
 
@@ -214,3 +212,28 @@ def test_open_parts_of_a_declared_spec_follow_the_values():
         cd.K = np.zeros((3, 8))  # one value per cell
     with pytest.raises(ValueError):
         cd.connectivity = np.zeros((2, 3), dtype=int)  # the primary field is fixed
+
+
+def test_arrays_among_the_keywords_are_user_fields():
+    import awkward as ak
+
+    x = np.zeros((2, 3))
+    points = PointData(x=x, T=np.ones(2), note="not an array", U=np.ones(3))
+    assert list(points.data) == ["T"]
+
+    cells = L2(topology=np.array([[0, 1]]), load=np.array([2.0]), U=np.ones(3))
+    assert list(cells.data) == ["load"]
+
+    del cells["load"]
+    assert "load" not in cells
+
+    # a regular Awkward array given as a field is stored as a NumPy array
+    cells = L2(topology=np.array([[0, 1]]), fields={"k": ak.Array([[1.0, 2.0]])})
+    assert type(cells.data["k"]) is np.ndarray and cells.data["k"].shape == (1, 2)
+
+
+def test_the_coordinates_are_checked():
+    with pytest.raises(ValueError, match="Coordinates must be specified"):
+        PointData("x")
+    with pytest.raises(TypeError, match="as a NumPy array"):
+        PointData(x=[[0.0, 0.0, 0.0]])

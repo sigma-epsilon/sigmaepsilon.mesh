@@ -3,11 +3,7 @@ The exports of point and cell data: to Awkward, pandas and parquet.
 
 The fields are exported under the names of :attr:`FieldHolder.fields
 <sigmaepsilon.mesh.data.holder.FieldHolder.fields>`: each field is a column under its
-name, the core fields first, then the user fields. Since version 3.7 the core fields
-have their plain names (``"x"``, ``"connectivity"``) instead of the internal names of
-version 3.6 (``"__x"``, ``"_topology"``). Selecting a field by its internal name still
-works until 4.0, with a warning, and :meth:`ExportMixin.from_parquet` reads the files
-of both versions.
+name, the core fields first, then the user fields.
 """
 
 from types import NoneType
@@ -85,15 +81,38 @@ class ExportMixin:
     @classmethod
     def from_parquet(cls, path: str):
         """
-        Reads the data from a parquet file written by :meth:`to_parquet`, also by
-        version 3.6, whose columns have the internal names of the core fields.
+        Reads the data from a parquet file written by :meth:`to_parquet`. The ids are
+        left out, they are computed from the place of the block in a mesh.
 
         Parameters
         ----------
         path: str
             Path of the file.
+
+        Examples
+        --------
+        >>> import os, tempfile
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PointData
+        >>> pd = PointData(x=np.zeros((2, 3)))
+        >>> pd["T"] = np.ones(2)
+        >>> path = os.path.join(tempfile.mkdtemp(), "points.parquet")
+        >>> pd.to_parquet(path)
+        >>> PointData.from_parquet(path).fields
+        ['x', 'T']
         """
-        return cls(wrap=ak.from_parquet(path))
+        array = ak.from_parquet(path)
+        columns = {name: ak.to_numpy(array[name]) for name in array.fields}
+        columns.pop("id", None)
+        primary = cls._primary_
+        if primary not in columns:
+            raise ValueError(
+                f"The file has no column {primary!r}. The files of version 3.6, whose "
+                "columns have the internal names of the fields (`__x`, `_topology`), "
+                "are read by version 3.8, which writes them again with the names of "
+                "the fields."
+            )
+        return cls(**{primary: columns.pop(primary)}, fields=columns)
 
     def to_ak(
         self,

@@ -21,38 +21,6 @@ class TestScenario1(unittest.TestCase):
         cd = H8(topology=topo, frames=frame)
         return PolyData(pd, cd)
 
-    def test_scenario_1a(self):
-        # `spin` and `rotate` are deprecated, see test_scenario_1b for the new form
-        with self.assertWarns(DeprecationWarning):
-            self._scenario_1a()
-
-    def _scenario_1a(self):
-        mesh = PolyData()
-
-        mesh["mesh_1"] = self._generate_base_mesh().centralize()
-
-        # obtain the second mesh by rotating and moving the first one
-        mesh["mesh_2"] = (
-            mesh["mesh_1"]
-            .spin("Space", [0, 0, np.pi / 2], "XYZ", inplace=False)
-            .move([0.2, 0, 0])
-        )
-
-        # obtain the third mesh by rotating and moving the second one
-        mesh["mesh_3"] = (
-            mesh["mesh_2"]
-            .spin("Space", [0, 0, np.pi / 2], "XYZ", inplace=False)
-            .move([0.2, 0, 0])
-        )
-
-        # obtain the fourth mesh by absolute transformations
-        mesh["mesh_4"] = (
-            self._generate_base_mesh()
-            .centralize()
-            .rotate("Space", [0, 0, 3 * np.pi / 2], "XYZ")
-            .move([0.6, 0, 0])
-        )
-
     def test_scenario_1b(self):
         mesh = PolyData()
 

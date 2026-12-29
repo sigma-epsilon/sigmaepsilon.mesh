@@ -144,9 +144,6 @@ class TestPolyCell(SigmaEpsilonTestCase):
         mesh.to_standard_form()
         mesh.lock(create_mappers=True)
 
-        with self.assertWarns(DeprecationWarning):
-            self.assertEqual(cdL2._dbkey_id_, "_id")
-
         cdL2.flip().flip()
         cdH8.flip().flip()
         cdTET4.flip().flip()

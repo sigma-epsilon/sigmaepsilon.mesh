@@ -15,7 +15,6 @@ from numpy import ndarray
 from sigmaepsilon.math.linalg import ReferenceFrame as FrameLike
 from sigmaepsilon.math.linalg.sparse import csr_matrix
 
-from .._deprecation import deprecated_names
 from .geometry import CellGeometryProtocol
 from ..space import CartesianFrame
 from ..topoarray import TopologyArray
@@ -27,30 +26,12 @@ __all__ = [
     "PolyDataT",
     "PointDataT",
     "CellDataT",
-    # deprecated, resolved by __getattr__
-    # pylint: disable=undefined-all-variable
-    "PolyDataLike",
-    "PointDataLike",
-    "CellDataLike",
-    "PolyCellLike",
-    "PolyCellProtocol",
 ]
 
 
 PointDataT = TypeVar("PointDataT", bound="PointDataProtocol")
 CellDataT = TypeVar("CellDataT", bound="CellDataProtocol")
 PolyDataT = TypeVar("PolyDataT", bound="PolyDataProtocol")
-
-__getattr__ = deprecated_names(
-    __name__,
-    {
-        "PolyDataLike": ("sigmaepsilon.mesh.typing", "PolyDataT"),
-        "PointDataLike": ("sigmaepsilon.mesh.typing", "PointDataT"),
-        "CellDataLike": ("sigmaepsilon.mesh.typing", "CellDataT"),
-        "PolyCellLike": ("sigmaepsilon.mesh.typing", "CellDataT"),
-        "PolyCellProtocol": ("sigmaepsilon.mesh.typing", "CellDataProtocol"),
-    },
-)
 
 
 @runtime_checkable

@@ -174,12 +174,10 @@ def test_frames_are_read_only():
     assert np.array_equal(cells.frames[0], np.eye(3))
 
 
-def test_setting_frames_after_construction_is_deprecated():
+def test_frames_are_fixed_after_construction():
     cells = _beams(3).celldata
-    with pytest.warns(DeprecationWarning, match="it is removed in 4.0"):
+    with pytest.raises(AttributeError):
         cells.frames = AXES3
-    assert np.array_equal(cells.frames, AXES3)
-    assert cells._frames_.form == "per_cell"
 
 
 def test_frame_index():
@@ -236,22 +234,6 @@ def test_points_of_cells_with_the_forms_of_frames():
     assert np.allclose(single, shared)
 
 
-class LegacyFrames(L2):
-    """A subclass of 3.6 that computes its frames in the property."""
-
-    label = "L2_LegacyFrames"
-
-    @property
-    def frames(self):
-        if not self.has_frames:
-            self.frames = AXES3[np.arange(len(self)) % 3]
-        return super().frames
-
-    @frames.setter
-    def frames(self, value):
-        super(LegacyFrames, type(self)).frames.__set__(self, value)
-
-
 class OwnFrames(L2):
     """A cell type that computes its frames in the hook of 3.8."""
 
@@ -264,11 +246,6 @@ class OwnFrames(L2):
 def test_cell_types_that_compute_their_frames():
     x = np.array([[0.0, 0, 0], [1, 0, 0], [2, 0, 0]])
     topology = np.array([[0, 1], [1, 2]])
-    legacy = PolyData(PointData(x=x), LegacyFrames(topology=topology)).celldata
-    with pytest.warns(DeprecationWarning, match="it is removed in 4.0"):
-        storage = legacy._frame_storage_()  # the kernels see the frames of the subclass
-    assert np.array_equal(storage.expand(), AXES3[:2])
-
     own = PolyData(PointData(x=x), OwnFrames(topology=topology)).celldata
     assert own._frame_storage_().form == "shared"
     assert np.array_equal(own.frames[1], AXES3[2])
@@ -316,24 +293,3 @@ def test_points_keep_a_copy_of_their_frame():
     assert np.array_equal(pd.frame.axes, np.eye(3))
     assert pd.frame is not pd.frame
     assert type(pd.frame) is CartesianFrame
-
-
-# ---------------------------------------------------------------- rotations
-
-
-@pytest.mark.parametrize("name", ["rotate", "spin"])
-def test_rotations_are_deprecated(name):
-    mesh = _beams(3, frames=AXES3, frame_index=[0, 1, 2])
-    with pytest.warns(DeprecationWarning, match="it is removed in 4.0"):
-        getattr(mesh, name)("Space", [0, 0, np.pi / 2], "XYZ")
-    storage = mesh.celldata._frames_
-    assert storage.form == "indexed"
-    assert np.allclose(storage.expand()[0], [[0, 1, 0], [-1, 0, 0], [0, 0, 1]])
-
-
-def test_rotating_shared_frames_keeps_them_shared():
-    mesh = _beams(3, frames=np.eye(3))
-    with pytest.warns(DeprecationWarning):
-        mesh.celldata._rotate_("Space", [0, 0, np.pi / 2], "XYZ")
-    assert mesh.celldata._frames_.form == "shared"
-    assert np.allclose(mesh.celldata.frames[2], [[0, 1, 0], [-1, 0, 0], [0, 0, 1]])

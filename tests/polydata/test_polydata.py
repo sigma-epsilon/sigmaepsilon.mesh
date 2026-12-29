@@ -127,8 +127,6 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
         self.assertIsInstance(mesh.cell_fields, Iterable)
 
         self.assertIsInstance(mesh["grids", "Q4"].celldata.frames, np.ndarray)
-        with self.assertWarns(DeprecationWarning):
-            mesh["grids", "Q4"].celldata.frames = mesh["grids", "Q4"].celldata.frames
 
         mesh._in_all_pointdata_("_")
         mesh._in_all_celldata_("_")
@@ -167,8 +165,6 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
         self.assertIsInstance(mesh["grids", "Q4"].topology().to_numpy(), np.ndarray)
 
         topo, _ = mesh.topology(return_inds=True)
-        with pytest.warns(DeprecationWarning, match="PolyData.id"):
-            self.assertTrue(np.array_equal(mesh.cell_ids(), mesh.id))
         mesh["grids", "Q4"].topology(return_inds=True)
         self.assertEqual(len(mesh["grids", "Q4"].id), len(mesh["grids", "Q4"].celldata))
 

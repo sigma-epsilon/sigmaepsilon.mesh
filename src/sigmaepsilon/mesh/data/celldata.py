@@ -17,7 +17,6 @@ from numbers import Number
 import numpy as np
 from numpy import ndarray
 
-from sigmaepsilon.core import classproperty
 from sigmaepsilon.math import (
     atleast1d,
     atleast2d,
@@ -28,14 +27,6 @@ from sigmaepsilon.math.linalg import ReferenceFrame
 from sigmaepsilon.math.utils import to_range_1d
 from sigmaepsilon.math.linalg.sparse import csr_matrix
 
-from .._deprecation import (
-    RenamedProperty,
-    caller_stacklevel,
-    deprecated_names,
-    renamed_keyword,
-    warn_change,
-    warn_deprecated,
-)
 from ..typing import (
     PolyDataProtocol,
     PointDataProtocol,
@@ -43,9 +34,10 @@ from ..typing import (
     PolyDataT,
     PointDataT,
 )
-from .akwrapper import AkWrapper, AwkwardLike
+from .._deprecation import reject_removed_keywords
+from .export import ExportMixin
 from .fields import FieldHost, FieldSpec
-from .holder import id_property
+from .holder import FieldHolder, id_property
 from .frames import FrameStorage
 from .meta import DataMeta
 from ..space import PointCloud, CartesianFrame
@@ -101,19 +93,13 @@ if __haspyvista__:
 IndexExpression = type(np.s_)  # numpy.lib.index_tricks was removed in NumPy 2
 MapLike = Union[ndarray, MutableMapping]
 
-__getattr__ = deprecated_names(
-    __name__,
-    {
-        "PointDataLike": ("sigmaepsilon.mesh.typing", "PointDataT"),
-        "PolyDataLike": ("sigmaepsilon.mesh.typing", "PolyDataT"),
-    },
-)
-
 
 __all__ = ["CellData", "CellData1d", "CellData2d", "CellData3d"]
 
 
-class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
+class CellData(
+    Generic[PolyDataT, PointDataT], ExportMixin, FieldHolder, metaclass=DataMeta
+):
     """
     Base class of all cell types. An instance is a block of cells of the same type:
     it holds the data of the cells (the connectivity, the frames and any other field
@@ -155,10 +141,6 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
     A: numpy.ndarray or float, Optional
         The cross-sectional areas of the cells, one for each or one for all. Only for
         1d cells. Default is None.
-    areas: numpy.ndarray or float, Optional
-        Deprecated, use `A`.
-    i: numpy.ndarray, Optional
-        The (global) indices of the cells. Default is None.
     fields: dict, Optional
         Every value of this dictionary is added to the dataset, as the core field of
         the same name or as a user field. Default is `None`.
@@ -168,10 +150,6 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
     container: PolyData, Optional
         The block of the mesh that holds the cells. It is set by the mesh the cells
         are added to. Default is None.
-    wrap, db: awkward.Array or CellData, Optional
-        Existing data to use instead of the arguments above. Default is None.
-    topo: numpy.ndarray, Optional
-        Deprecated, use `topology`.
     **kwargs: dict, Optional
         The core fields of the class by name, such as `t` of 2d cells. Every other
         NumPy array with a value for every cell is added as a user field.
@@ -222,17 +200,6 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
 
     _cell_data_ = True
     _primary_ = "connectivity"
-    _legacy_aliases_ = {"nodes": "connectivity", "areas": "A"}
-    # the internal names of the fields until 3.6, see `compat`
-    _attr_map_ = {
-        "nodes": "_topology",  # node indices
-        "frames": "_frames",  # coordinate frames
-        "ndf": "_ndf",  # nodal distribution factors
-        "id": "_id",  # global indices of the cells
-        "areas": "_areas",  # areas of 1d cells
-        "t": "_t",  # thicknesses for 2d cells
-        "activity": "_activity",  # activity of the cells
-    }
 
     def __init_subclass__(cls, **kwargs) -> NoneType:
         super().__init_subclass__(**kwargs)
@@ -250,66 +217,64 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
     def __init__(
         self,
         *args,
-        wrap: Optional[Union[AwkwardLike, "CellData", NoneType]] = None,
         topology: Optional[Union[ndarray, NoneType]] = None,
         fields: Optional[Union[dict, NoneType]] = None,
         activity: Optional[Union[ndarray, bool, NoneType]] = None,
         frames: Optional[Union[ndarray, ReferenceFrame, NoneType]] = None,
         frame_index: Optional[Union[ndarray, NoneType]] = None,
-        areas: Optional[Union[ndarray, float, NoneType]] = None,
-        db: Optional[Union[AwkwardLike, "CellData", NoneType]] = None,
-        i: Optional[Union[ndarray, NoneType]] = None,
         pointdata: Optional[Union[PointDataT, NoneType]] = None,
         container: Optional[Union[PolyDataT, NoneType]] = None,
-        topo: Optional[Union[ndarray, NoneType]] = None,
         connectivity: Optional[Union[ndarray, NoneType]] = None,
         **kwargs,
     ):
-        topology = renamed_keyword(self, "topo", topo, "topology", topology)
+        reject_removed_keywords(
+            type(self).__name__,
+            kwargs,
+            {
+                "topo": "topology",
+                "areas": "A",
+                "pd": "pointdata",
+                "i": None,
+                "wrap": None,
+                "db": None,
+            },
+        )
         if topology is not None and connectivity is not None:
             raise TypeError("Use one of 'topology' and 'connectivity'.")
         if connectivity is None:
             connectivity = topology
-        if areas is not None:
-            kwargs["A"] = renamed_keyword(self, "areas", areas, "A", kwargs.get("A"))
 
         self._pointdata = pointdata
         self._container = container
 
-        if db is not None:
-            wrap = db
+        if len(args) > 0 and isinstance(args[0], ndarray):
+            connectivity = args[0]
 
-        if wrap is not None:
-            self._legacy_load(wrap)
-        else:
-            if len(args) > 0 and isinstance(args[0], ndarray):
-                connectivity = args[0]
+        if isinstance(connectivity, ndarray):
+            self.connectivity = connectivity
 
-            if isinstance(connectivity, ndarray):
-                self.connectivity = connectivity
+        if activity is not None:
+            self.activity = activity
 
-            if activity is not None:
-                self.activity = activity
+        if "id" in kwargs:
+            raise TypeError(
+                "The ids of the cells are computed from the place of the block in its "
+                "mesh, they can't be given. Keep a numbering of your own in a user "
+                "field."
+            )
+        core = type(self).Schema.fields()
+        for name in [k for k in kwargs if k in core]:
+            self.core.set(name, kwargs.pop(name))
 
-            if isinstance(i, ndarray):
-                self.id = i  # deprecated, warns
+        fields = {} if fields is None else dict(fields)
+        if self.has_connectivity:
+            N = len(self)
+            for k, v in kwargs.items():
+                if isinstance(v, ndarray) and v.shape[0] == N:
+                    fields.setdefault(k, v)
 
-            ids = kwargs.pop("id", None)
-            core = type(self).Schema.fields()
-            for name in [k for k in kwargs if k in core]:
-                self.core.set(name, kwargs.pop(name))
-            if ids is not None:
-                self.id = ids  # deprecated, warns
-
-            fields = {} if fields is None else dict(fields)
-            if self.has_connectivity:
-                N = len(self)
-                for k, v in kwargs.items():
-                    if isinstance(v, ndarray) and v.shape[0] == N:
-                        fields.setdefault(k, v)
-
-            for k, v in fields.items():
-                self._write_any(k, v)
+        for k, v in fields.items():
+            self._write_field(k, v)
 
         if frame_index is not None and frames is None:
             raise TypeError("'frame_index' needs the 'frames' it picks from.")
@@ -361,20 +326,6 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         return result
 
     @property
-    def db(self) -> "CellData":
-        """
-        Deprecated, returns the instance itself. Until version 3.6 the data was held
-        by a separate object.
-        """
-        warn_deprecated("CellData.db", "CellData")
-        return self
-
-    @db.setter
-    def db(self, value: Union[AwkwardLike, "CellData"]) -> None:
-        warn_deprecated("CellData.db")
-        self._legacy_load(value)
-
-    @property
     def pointdata(self) -> PointDataT:
         """
         Returns the hosting point database. This is what
@@ -394,70 +345,16 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         self._pointdata = value
 
     @property
-    def pd(self) -> PointDataT:
-        """
-        Deprecated, use :attr:`pointdata`.
-        """
-        warn_deprecated("CellData.pd", "CellData.pointdata")
-        return self.pointdata
-
-    @pd.setter
-    def pd(self, value: PointDataT) -> None:
-        warn_deprecated("CellData.pd", "CellData.pointdata")
-        self.pointdata = value
-
-    @classproperty
-    def _dbkey_nodes_(cls) -> str:
-        warn_deprecated(f"{cls.__name__}._dbkey_nodes_", f"{cls.__name__}.connectivity")
-        return cls._attr_map_["nodes"]
-
-    @classproperty
-    def _dbkey_frames_(cls) -> str:
-        warn_deprecated(f"{cls.__name__}._dbkey_frames_", f"{cls.__name__}.frames")
-        return cls._attr_map_["frames"]
-
-    @classproperty
-    def _dbkey_areas_(cls) -> str:
-        warn_deprecated(f"{cls.__name__}._dbkey_areas_", f"{cls.__name__}.A")
-        return cls._attr_map_["areas"]
-
-    @classproperty
-    def _dbkey_thickness_(cls) -> str:
-        warn_deprecated(f"{cls.__name__}._dbkey_thickness_", f"{cls.__name__}.t")
-        return cls._attr_map_["t"]
-
-    @classproperty
-    def _dbkey_activity_(cls) -> str:
-        warn_deprecated(f"{cls.__name__}._dbkey_activity_", f"{cls.__name__}.activity")
-        return cls._attr_map_["activity"]
-
-    @classproperty
-    def _dbkey_ndf_(cls) -> str:
-        warn_deprecated(f"{cls.__name__}._dbkey_ndf_", f"{cls.__name__}.ndf")
-        return cls._attr_map_["ndf"]
-
-    @classproperty
-    def _dbkey_id_(cls) -> str:
-        warn_deprecated(f"{cls.__name__}._dbkey_id_", f"{cls.__name__}.id")
-        return cls._attr_map_["id"]
-
-    @property
     def has_connectivity(self) -> bool:
         """`True` if the connectivity of the cells is set."""
         return self._store.has_value("connectivity", True)
-
-    @property
-    def has_nodes(self) -> bool:
-        """Deprecated, use :attr:`has_connectivity`."""
-        warn_deprecated("CellData.has_nodes", "CellData.has_connectivity")
-        return self.has_connectivity
 
     id = id_property("cells")
 
     @property
     def has_id(self) -> bool:
-        """`True` if the cells have global ids: they are in a mesh, or were given."""
-        return self._store.has_value("id", True) or self._computed_id_() is not None
+        """`True` if the cells have global ids, that is, they are in a mesh."""
+        return self._computed_id_() is not None
 
     @property
     def has_frames(self) -> bool:
@@ -474,8 +371,6 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         """`True` if the cross-sectional areas of the cells are set, only for 1d cells."""
         return self._store.has_value("A", True)
 
-    nodes = RenamedProperty("connectivity")
-
     @property
     def frames(self) -> ndarray:
         """
@@ -491,22 +386,6 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         """
         storage = self._stored_frames_()
         return None if storage is None else storage.expand()
-
-    @frames.setter
-    def frames(self, value: Union[ReferenceFrame, ndarray]) -> None:
-        """
-        Sets the frames of the cells. Deprecated: the frames are fixed after
-        construction from 4.0 on, give them to the constructor.
-        """
-        cls = type(self).__name__
-        warn_change(
-            f"Setting `{cls}.frames` after construction is deprecated; it is removed "
-            f"in 4.0, where the frames of the cells are fixed. Give them to the "
-            f"constructor, `{cls}(..., frames=...)`",
-            DeprecationWarning,
-            stacklevel=caller_stacklevel(),
-        )
-        self._set_frames_(value)
 
     def _set_frames_(
         self,
@@ -541,9 +420,6 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
         Returns the stored frames, computed first if they are not set. Kernels read
         this instead of :attr:`frames`, so the frames are not expanded.
         """
-        if self._frames_ is None and type(self).frames.fget is not _frames_getter:
-            # a subclass of 3.6 that computes its frames in the property
-            self.frames
         return self._stored_frames_()
 
     def _stored_frames_(self) -> Optional[FrameStorage]:
@@ -704,18 +580,6 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
                 '"node" can be pulled to the points'
             )
         if location == "node":
-            return values
-        if values.ndim > 1 and values.shape[1] == nNE:
-            warn_change(
-                f"Pulling the field {key!r} of `{type(self).__name__}`, which has one "
-                f"value of shape {values.shape[1:]} per cell, takes its values as the "
-                f"values at the {nNE} nodes of the cells, as in 3.6; store values at "
-                f'the nodes with `data.set({key!r}, values, location="node")`. '
-                'From 4.0 a field with location "cell" is pulled as one value per '
-                "cell",
-                FutureWarning,
-                stacklevel=caller_stacklevel(),
-            )
             return values
         return np.repeat(values[:, None], nNE, axis=1)
 
@@ -1722,40 +1586,6 @@ class CellData(Generic[PolyDataT, PointDataT], AkWrapper, metaclass=DataMeta):
             return self.extract_surface(detach=detach)
         else:
             raise NotImplementedError
-
-    def _rotate_(self, *args, **kwargs):
-        """
-        Deprecated and removed in 4.0, like :meth:`PolyData.rotate`. Turns the frames
-        of the cells.
-        """
-        warn_change(
-            f"`{type(self).__name__}._rotate_` is deprecated; it is removed in 4.0, "
-            "like `PolyData.rotate`, since the frames of the cells are fixed after "
-            "construction",
-            DeprecationWarning,
-            stacklevel=caller_stacklevel(),
-        )
-        self._rotate_frames_(*args, **kwargs)
-
-    def _rotate_frames_(self, *args, **kwargs):
-        # called by the rotations of the hosting mesh, turns every stored frame once
-        if self.has_frames:
-            storage = self._frames_
-            axes = storage.axes
-            source_frame = self.container.source().frame
-            new_axes = (
-                CartesianFrame(
-                    axes if axes.ndim == 3 else axes[None], assume_cartesian=True
-                )
-                .rotate(*args, **kwargs)
-                .show(source_frame)
-            )
-            if axes.ndim == 2:
-                new_axes = new_axes[0]
-            self._frames_ = FrameStorage(new_axes, len(self), index=storage.index)
-
-
-_frames_getter = CellData.frames.fget
 
 
 class CellData1d(CellData[PolyDataT, PointDataT]):
