@@ -42,7 +42,13 @@ class FieldHolder(metaclass=DataMeta):
 
     def _new_store(self) -> FieldStore:
         cls = type(self)
-        store = FieldStore(self._field_host, cls.Schema.fields(), primary=cls._primary_)
+        fields = cls.Schema.fields()
+        store = FieldStore(
+            self._field_host,
+            fields,
+            primary=cls._primary_,
+            computed=("id",) if "id" in fields else (),
+        )
         store.on_change = self._fields_changed_
         return store
 
@@ -120,9 +126,11 @@ class FieldHolder(metaclass=DataMeta):
         store = self._store
         store._host = self._field_host
         store.on_change = self._fields_changed_
-        if store.has_value("id", True):
-            # ids stored by the mesh before 4.0, they are computed now
-            store.remove("id", True)
+        if store.is_declared("id"):
+            # ids stored by the mesh before 4.0 are dropped, they are computed now
+            store._computed = store._computed | {"id"}
+            if store.has_value("id", True):
+                store.remove("id", True)
 
     def __deepcopy__(self, memo: dict) -> "FieldHolder":
         return deepcopy_from_state(self, memo)

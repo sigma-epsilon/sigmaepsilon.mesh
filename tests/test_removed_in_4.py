@@ -165,6 +165,20 @@ def test_ids_and_frames_are_read_only(mesh: PolyData):
     assert mesh.celldata.id.tolist() == [0]
 
 
+def test_ids_can_not_be_stored(mesh: PolyData):
+    import pickle
+    from copy import copy, deepcopy
+
+    cells = mesh.celldata
+    for holder in (mesh.pointdata, cells, copy(cells), deepcopy(cells)):
+        with pytest.raises(AttributeError, match="'id' is computed"):
+            holder.core.set("id", np.arange(len(holder)))
+    restored = pickle.loads(pickle.dumps(mesh))
+    with pytest.raises(AttributeError, match="'id' is computed"):
+        restored.celldata.core.set("id", np.array([3]))
+    assert "id" in type(cells).Schema.fields()
+
+
 # ----------------------------------------------------------------- the storage
 
 

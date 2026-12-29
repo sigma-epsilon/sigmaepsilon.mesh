@@ -321,8 +321,11 @@ class TestEdges:
 
     def test_ids_stored_before_4_0_are_dropped_on_load(self):
         cells = L2(topology=np.array([[0, 1]]), A=1.0)
-        cells._store.write("id", np.array([7]), core=True)  # as 3.x stored it
+        cells._store._computed = frozenset()  # as 3.x stored it
+        cells._store.write("id", np.array([7]), core=True)
         state = dict(cells.__getstate__())
         restored = L2.__new__(L2)
         restored.__setstate__(state)
         assert not restored._store.has_value("id", True)
+        with pytest.raises(AttributeError, match="'id' is computed"):
+            restored.core.set("id", np.array([7]))

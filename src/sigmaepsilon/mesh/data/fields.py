@@ -22,7 +22,7 @@ Its fields are reached through two views with the same access API, :class:`Field
 a mutable mapping over all the others.
 """
 
-from collections.abc import Callable, Iterator, Mapping, MutableMapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, MutableMapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -419,6 +419,10 @@ class FieldStore:
         The core field whose first write fixes the number of items, such as the
         coordinates of points. Without one, the first write of a value with one entry
         per item fixes it. Default is None.
+    computed: Iterable[str], Optional
+        Core fields whose values the holder computes, such as the ids. They are
+        declared, so they are exported, but a write raises `AttributeError`.
+        Default is none.
 
     Attributes
     ----------
@@ -436,6 +440,7 @@ class FieldStore:
         "_values",
         "_specs",
         "_primary",
+        "_computed",
         "n_items",
         "on_change",
     )
@@ -446,9 +451,11 @@ class FieldStore:
         core: Mapping[str, FieldSpec] | None = None,
         *,
         primary: str | None = None,
+        computed: Iterable[str] = (),
     ):
         self._host = host
         self._primary = primary
+        self._computed: frozenset[str] = frozenset(computed)
         self.n_items: int | None = None
         self.on_change: Callable[[], None] | None = None
         self._declared: dict[str, FieldSpec] = dict(core or {})
@@ -526,6 +533,10 @@ class FieldStore:
         that doesn't fit it completes the declared spec again, so the parts that the
         declaration leaves open can change; the primary field keeps its spec.
         """
+        if core and name in self._computed:
+            raise AttributeError(
+                f"the core field {name!r} is computed, it can't be set"
+            )
         if self.n_items is None:
             self._fix_items(name, value, core)
         host = self.host
@@ -633,7 +644,9 @@ class FieldStore:
         independently, but their values are the same arrays.
         """
         host = self._host if host is None else host
-        result = FieldStore(host, self._declared, primary=self._primary)
+        result = FieldStore(
+            host, self._declared, primary=self._primary, computed=self._computed
+        )
         result.n_items = self.n_items
         result._values = dict(self._values)
         result._specs = dict(self._specs)
@@ -646,6 +659,7 @@ class FieldStore:
             "values": self._values,
             "specs": self._specs,
             "primary": self._primary,
+            "computed": self._computed,
             "n_items": self.n_items,
         }
 
@@ -653,6 +667,7 @@ class FieldStore:
         self._host = None
         self.on_change = None
         self._primary = state["primary"]
+        self._computed = frozenset(state.get("computed", ()))
         self.n_items = state["n_items"]
         self._declared = state["core"]
         self._values = state["values"]

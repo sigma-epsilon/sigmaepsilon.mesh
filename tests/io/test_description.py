@@ -99,10 +99,11 @@ def test_fields_that_dont_persist_are_not_saved():
     assert np.allclose(loaded.celldata.density, 7.8)
 
 
-def test_set_ids_are_not_saved():
+def test_ids_stored_before_4_0_are_not_saved():
     mesh = nested_mesh()
     # ids of an earlier version, stored with the fields
     cells = mesh["Plates"].celldata
+    cells._store._computed = frozenset()
     cells.core.set("id", np.arange(100, 100 + len(cells)))
     loaded = PolyData.from_dict(mesh.to_dict())
     assert np.array_equal(loaded["Plates"].celldata.id, nested_mesh()["Plates"].celldata.id)
