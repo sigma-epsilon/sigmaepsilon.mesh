@@ -5,16 +5,105 @@ Migrating to 4.0
 Version 4.0 removes the names that are deprecated in the 3.x releases, and the
 behaviours that 3.x announced with a ``FutureWarning`` change. An old name raises
 ``AttributeError``, or ``TypeError`` for a keyword of a constructor, and the message
-names the replacement. Code that runs on 3.8 without these warnings runs on 4.0, so
-the simplest way to migrate is to run the code on 3.8 first, with the warnings turned
-into errors:
+names the replacement.
 
-.. code-block:: shell
+Code that runs on 3.8 without these warnings runs on 4.0, with the exceptions listed in
+`Changes without a warning`_. So the simplest way to migrate is to run the code on 3.8
+first, with the warnings turned into errors. Every warning of 3.8 about 4.0 links to
+this page, which a filter can match. In the configuration of pytest:
 
-   $ pytest -W "error:.*it is removed in 4\.0:DeprecationWarning" \
-            -W "error:.*from 4\.0:FutureWarning"
+.. code-block:: ini
 
-Each section says in which version the old form was deprecated.
+   [pytest]
+   filterwarnings =
+       error:.*migration\.html:DeprecationWarning
+       error:.*migration\.html:FutureWarning
+
+and in a script, before the package is used:
+
+.. code-block:: python
+
+   import warnings
+
+   warnings.filterwarnings("error", message=".*migration\\.html", category=DeprecationWarning)
+   warnings.filterwarnings("error", message=".*migration\\.html", category=FutureWarning)
+
+The patterns go in the configuration, not in ``pytest -W``, which matches the message
+as it is written. ``PolyData.cell_indices()`` warns without the link; use ``mesh.id``.
+
+Each section below says in which version the old form was deprecated.
+
+
+At a glance
+===========
+
+The classes have one role each. ``PolyCell`` is merged into ``CellData``, and a cell
+type such as ``H8`` is a ``CellData``, so ``mesh.celldata`` is the same object as in
+3.x. The old names and their replacements:
+
+.. list-table::
+   :header-rows: 1
+
+   * - 3.x
+     - 4.0
+     - Section
+   * - ``PolyCell``, ``PolyCellGeometry1d/2d/3d``
+     - ``CellData``, ``CellData1d/2d/3d``, ``CellGeometry1d/2d/3d``
+     - `Classes of the cells`_
+   * - ``PolyCellProtocol``, ``GeometryProtocol``
+     - ``CellDataProtocol``, ``CellGeometryProtocol``
+     - `Classes of the cells`_
+   * - ``PointDataLike``, ``CellDataLike``, ``PolyCellLike``, ``PolyDataLike``,
+       ``MeshDataLike``
+     - ``PointDataT``, ``CellDataT``, ``PolyDataT``
+     - `Type variables`_
+   * - ``ABCMeta_AkWrapper``, ``ABCMeta_PolyCell``, ``AkWrapper``
+     - ``DataMeta``, ``PointData``, ``CellData``
+     - `Metaclasses`_
+   * - ``mesh.pd``, ``mesh.cd``, ``PolyData(pd=..., cd=...)``
+     - ``mesh.pointdata``, ``mesh.celldata``, ``PolyData(pointdata=..., celldata=...)``
+     - `Keywords and properties`_
+   * - ``PointData(coords=...)``, ``H8(topo=...)``, ``L2(areas=...)``
+     - ``PointData(x=...)``, ``H8(topology=...)``, ``L2(A=...)``
+     - `Keywords and properties`_
+   * - ``cd.db``, ``pd.db``, ``cd.nodes``, ``_attr_map_``, ``data_class``
+     - ``cd.core``, ``cd.data``, ``cd.connectivity``, a nested ``Schema``, a base class
+     - `Storage of point and cell data`_, `Fields of data classes`_
+   * - ``PolyData._point_class_``, ``PolyData._point_array_class_``
+     - ``PolyData.pointdata_class``, ``PointData.pointcloud_class``
+     - `Hooks of subclasses`_
+   * - ``mesh.pim``, ``mesh.cim``, ``mesh.cell_ids()``, setting ``id``
+     - ``mesh.pointdata.id``, ``mesh.id``; the ids are computed
+     - `Ids`_
+   * - ``mesh.rotate()``, ``mesh.spin()``, setting ``cd.frames``
+     - rotate the coordinates before building the mesh
+     - `Frames`_
+
+The other changes of 4.0:
+
+- **Configuration:** ``block.config`` is a pydantic model with the attributes, the
+  style and the metadata of a block, instead of a ``DeepDict`` of plotting settings
+  (`Configuration of a block`_).
+- **Plotting:** PyVista and Matplotlib draw every block with its style; K3D and Plotly
+  are removed (`Plotting backends`_, `Plotting with K3D and Plotly`_).
+- **Tree:** the items of a mesh are blocks only, and reading a missing key raises
+  (`Items`_, `Keys`_).
+- **Files:** meshes are saved and loaded with ``save`` and ``load``, and ``to_pv()``
+  returns one grid (`Files`_, `Exports to VTK and PyVista`_).
+
+
+Changes without a warning
+-------------------------
+
+These changes can't warn in 3.8, so check them by hand:
+
+- ``block.config`` has a new type (`Configuration of a block`_).
+- The columns of the exports have new names (`Names of the exported fields`_).
+- ``cd.frames`` is read-only, and ``pd.frame`` returns a copy (`Frames`_).
+- ``to_vtk()`` and ``to_pv()`` return one grid (`Exports to VTK and PyVista`_).
+- A pickle of 3.x loads without its ids, its configuration and the items that are not
+  blocks. Pickles aren't meant to work across major versions, so from 4.0 on keep
+  meshes in files (`Files`_).
 
 
 Type variables
@@ -82,15 +171,16 @@ class raises ``TypeError``. Derive the cell type from the data class instead:
 
 .. code-block:: python
 
-   import numpy as np
    from sigmaepsilon.mesh.cells import Q4
    from sigmaepsilon.mesh.data import CellData
+   from sigmaepsilon.mesh.data.fields import FieldSpec
+
+   __schema_version__ = 1  # the version of the fields of this module, see below
 
 
    class ColoredCells(CellData):
-       @property
-       def color(self) -> np.ndarray:
-           return self._wrapped["color"].to_numpy()
+       class Schema:
+           color = FieldSpec(kind="scalar", location="cell")
 
 
    class ColoredQ4(ColoredCells, Q4):
@@ -172,12 +262,15 @@ property. From 4.0 on a class that sets ``_attr_map_`` raises ``TypeError``.
      - New code
    * - ``_attr_map_ = {"density": "_density"}`` and a property that reads
        ``self._wrapped["_density"]``
-     - ``class Schema: density = FieldSpec(kind="scalar", location="cell")``
+     - ``class Schema: density = FieldSpec(kind="scalar", location="cell")``, and
+       ``__schema_version__`` in the package
 
 .. code-block:: python
 
    from sigmaepsilon.mesh.data import CellData
    from sigmaepsilon.mesh.data.fields import FieldSpec
+
+   __schema_version__ = 1  # in the root module of the package
 
 
    class DenseCells(CellData):
@@ -186,7 +279,8 @@ property. From 4.0 on a class that sets ``_attr_map_`` raises ``TypeError``.
 
 The fields a package declares are versioned with the package. Its root module defines
 the version, for example ``__schema_version__ = 1`` in ``mypackage/__init__.py``, and
-a class with fields of its own in a package without one can't be created.
+a class with fields of its own in a package without one raises ``TypeError``. A
+script defines it in the script itself.
 
 Storage of point and cell data
 ==============================
@@ -294,7 +388,7 @@ nodes with their location:
     mesh = PolyData(PointData(x=coords, frame=frame), H8(topology=topo, frames=frame))
 
     values = np.random.rand(*topo.shape)
-    mesh.celldata["stress"] = values  # 3.6: values at the nodes
+    mesh.celldata["stress"] = values  # 4.0: one value of shape (8,) per cell
     mesh.celldata.data.set("stress_at_nodes", values, location="node")  # 3.7
     mesh.pointdata.pull("stress_at_nodes")
 
@@ -376,12 +470,15 @@ arrays, and a block outside of a mesh has no ids.
      - a numbering of your own in a user field, ``cd.data["number"] = ids``
    * - ``mesh.pim``, ``mesh.cim``
      - ``mesh.pointdata.id``, ``mesh.id``
-   * - ``mesh.cell_ids()``
+   * - ``mesh.cell_ids()``, ``mesh.cell_indices()``
      - ``mesh.id``
+   * - ``cd.core.set("id", ids)``
+     - ``cd.data["number"] = ids``
 
 Setting the ids warned in 3.8, and the ids set were returned instead of the computed
-ones; from 4.0 on ``id`` is read-only, and the ``id`` and ``i`` keywords of the
-constructors raise ``TypeError``. The files and pickles of earlier versions load with
+ones; from 4.0 on ``id`` is read-only, the ``id`` and ``i`` keywords of the
+constructors raise ``TypeError``, and writing ``id`` as a core field raises
+``AttributeError``. The files and pickles of earlier versions load with
 computed ids.
 
 
