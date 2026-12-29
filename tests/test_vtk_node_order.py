@@ -37,10 +37,6 @@ def _master_cell(celltype) -> PolyData:
     return PolyData(PointData(x=x, frame=frame), celldata)
 
 
-def _the_grid(pvobj):
-    return pvobj[0] if isinstance(pvobj, list) else pvobj
-
-
 @pytest.mark.skipif(not __hasvtk__, reason="needs VTK")
 @pytest.mark.parametrize("celltype", CELL_TYPES, ids=lambda cls: cls.label)
 def test_nodes_are_in_the_order_of_vtk(celltype):
@@ -108,7 +104,7 @@ def test_round_trip_through_pyvista_and_meshio(celltype):
     measure = mesh.celldata.measures()
     topology = mesh.celldata.topology().to_numpy()
 
-    grid = _the_grid(mesh.to_pv())
+    grid = mesh.to_pv()
     NDIM = celltype.Geometry.number_of_spatial_dimensions
     if NDIM < 3:
         # the cell size filter of older versions of VTK gets some quadratic solids
@@ -137,5 +133,5 @@ def test_straight_l3_has_its_length_in_pyvista():
     x = np.array([[0.0, 0, 0], [1, 0, 0], [2, 0, 0]])
     celldata = L3(topology=np.array([[0, 1, 2]]), frames=frame)
     mesh = PolyData(PointData(x=x, frame=frame), celldata)
-    grid = _the_grid(mesh.to_pv())
+    grid = mesh.to_pv()
     assert np.allclose(grid.compute_cell_sizes().cell_data["Length"], [2.0])

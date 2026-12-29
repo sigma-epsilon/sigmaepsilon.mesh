@@ -11,7 +11,6 @@ from sigmaepsilon.mesh.utils.space import frames_of_lines, frames_of_surfaces
 from sigmaepsilon.math import minmax
 
 import numpy as np
-from k3d.colormaps import matplotlib_color_maps
 import pyvista
 from pyvista import themes
 
@@ -101,41 +100,39 @@ class TestPolyDataPlot(unittest.TestCase):
         )
 
         # plotting with data
-        mesh["lines", "L2"].config["pyvista", "plot", "color"] = "red"
-        mesh["lines", "L2"].config["pyvista", "plot", "line_width"] = 1.5
-        mesh["lines", "L2"].config["pyvista", "plot", "render_lines_as_tubes"] = True
+        mesh["lines", "L2"].config.style.color = "red"
+        mesh["lines", "L2"].config.style.line_width = 1.5
+        mesh["lines", "L2"].config.style.tube = True
 
-        mesh["surfaces", "Q4"].config["pyvista", "plot", "show_edges"] = True
-        mesh["surfaces", "Q4"].config["pyvista", "plot", "color"] = "yellow"
-        mesh["surfaces", "Q4"].config["pyvista", "plot", "opacity"] = 0.3
+        mesh["surfaces", "Q4"].config.style.show_edges = True
+        mesh["surfaces", "Q4"].config.style.color = "yellow"
+        mesh["surfaces", "Q4"].config.style.opacity = 0.3
 
-        mesh["bodies", "H8"].config["pyvista", "plot", "show_edges"] = True
-        mesh["bodies", "H8"].config["pyvista", "plot", "color"] = "cyan"
-        mesh["bodies", "H8"].config["pyvista", "plot", "opacity"] = 1.0
+        mesh["bodies", "H8"].config.style.show_edges = True
+        mesh["bodies", "H8"].config.style.color = "cyan"
+        mesh["bodies", "H8"].config.style.opacity = 1.0
 
         mesh.pvplot(
             notebook=False,
             jupyter_backend="static",
             cmap="plasma",
             window_size=(600, 400),
-            config_key=["pyvista", "plot"],
             theme="document",
             return_plotter=True,
         )
 
-        mesh["bodies", "H8"].config["pyvista", "plot", "scalars"] = np.random.rand(
-            self.tH8.shape[0]
-        )
+        mesh["bodies", "H8"].config.style.backend_options["pyvista"] = {
+            "scalars": np.random.rand(self.tH8.shape[0])
+        }
         ncTET4 = mesh["surfaces", "Q4"].coords(from_cells=True).shape[0]
-        mesh["surfaces", "Q4"].config["pyvista", "plot", "scalars"] = (
-            2 * np.random.rand(ncTET4)
-        )
-        mesh["surfaces", "Q4"].config["pyvista", "plot", "opacity"] = 1.0
+        mesh["surfaces", "Q4"].config.style.backend_options["pyvista"] = {
+            "scalars": 2 * np.random.rand(ncTET4)
+        }
+        mesh["surfaces", "Q4"].config.style.opacity = 1.0
         mesh.pvplot(
             notebook=False,
             jupyter_backend="static",
             window_size=(600, 400),
-            config_key=["pyvista", "plot"],
             cmap="plasma",
             theme="document",
             return_plotter=True,
@@ -146,7 +143,6 @@ class TestPolyDataPlot(unittest.TestCase):
             notebook=False,
             jupyter_backend="static",
             window_size=(600, 400),
-            config_key=["pyvista", "plot"],
             cmap="jet",
             theme="document",
             return_plotter=True,
@@ -156,7 +152,6 @@ class TestPolyDataPlot(unittest.TestCase):
             notebook=False,
             jupyter_backend="static",
             window_size=(600, 400),
-            config_key=["pyvista", "plot"],
             cmap="jet",
             theme="dark",
             return_plotter=True,
@@ -166,7 +161,6 @@ class TestPolyDataPlot(unittest.TestCase):
             notebook=False,
             jupyter_backend="static",
             window_size=(600, 400),
-            config_key=["pyvista", "plot"],
             cmap="jet",
             theme="bw",
             return_plotter=True,
@@ -176,7 +170,6 @@ class TestPolyDataPlot(unittest.TestCase):
             notebook=False,
             jupyter_backend="static",
             window_size=(600, 400),
-            config_key=["pyvista", "plot"],
             cmap="jet",
             theme=themes.Theme(),
             return_plotter=True,
@@ -186,48 +179,16 @@ class TestPolyDataPlot(unittest.TestCase):
             notebook=False,
             jupyter_backend="static",
             window_size=(600, 400),
-            config_key=["pyvista", "plot"],
             cmap="jet",
             edge_color="black",
             return_plotter=True,
         )
 
-    def test_k3d(self):
+    def test_k3d_is_removed(self):
         mesh: PolyData = self.mesh
-
-        mesh["lines", "L2"].config["k3d", "plot", "color"] = "red"
-        mesh["lines", "L2"].config["k3d", "plot", "width"] = 0.2
-
-        mesh["surfaces", "Q4"].config["k3d", "plot", "color"] = "yellow"
-        mesh["surfaces", "Q4"].config["k3d", "plot", "opacity"] = 0.3
-
-        mesh["bodies", "H8"].config["k3d", "plot", "color"] = "cyan"
-        mesh["bodies", "H8"].config["k3d", "plot", "opacity"] = 1.0
-
-        with pytest.warns(DeprecationWarning, match="PolyData.k3dplot"):
-            _ = mesh["lines", "L2"].k3dplot(
-                config_key=["k3d", "plot"], menu_visibility=False
-            )
-        with pytest.warns(DeprecationWarning, match="PolyData.k3dplot"):
-            _ = mesh.k3dplot(config_key=["k3d", "plot"], menu_visibility=False)
-        with pytest.warns(DeprecationWarning, match="PolyData.to_k3d"):
-            _ = mesh.to_k3d()
-
-        mesh["lines", "L2"].celldata["scalars"] = 100 * np.random.rand(len(self.cdL2))
-        mesh["surfaces", "Q4"].celldata["scalars"] = 100 * np.random.rand(len(self.cdQ4))
-        mesh["bodies", "H8"].celldata["scalars"] = 100 * np.random.rand(len(self.cdH8))
-        scalars = mesh.pointdata.pull("scalars")
-
-        cmap = matplotlib_color_maps.Jet
-        with pytest.warns(DeprecationWarning, match='backend="k3d"'):
-            _ = mesh.plot(
-                backend="k3d",
-                scalars=scalars,
-                menu_visibility=False,
-                cmap=cmap,
-                notebook=True,
-            )
-
+        assert not hasattr(mesh, "k3dplot") and not hasattr(mesh, "to_k3d")
+        with pytest.raises(ValueError, match="no plotting backend 'k3d'"):
+            mesh.plot(backend="k3d")
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,19 +18,20 @@ else:
     from numpy import ndarray
 
     from ..data import PolyData
+    from ..io.to_pyvista import block_datasets
+    from .registry import blocks_to_draw, find_renderer
 
     def pvplot(
         obj: PolyData,
         *,
         deepcopy: bool = False,
         jupyter_backend: str = "pythreejs",
-        show_edges: bool = True,
+        show_edges: bool | NoneType = None,
         notebook: bool = False,
         theme: str | NoneType = None,
         scalars: Union[str, ndarray, NoneType] = None,
         window_size: Tuple | NoneType = None,
         return_plotter: bool = False,
-        config_key: Tuple | NoneType = None,
         plotter: pv.Plotter | NoneType = None,
         cmap: Union[str, Iterable, NoneType] = None,
         camera_position: Tuple | NoneType = None,
@@ -39,9 +40,10 @@ else:
         return_img: bool = False,
         show_scalar_bar: Union[bool, NoneType] = None,
         opacity: float | NoneType = None,
-        style: str | NoneType = None,
+        style: str = "default",
         add_legend: bool = False,
         legend_params: dict | NoneType = None,
+        skip_unsupported: bool = False,
         **kwargs,
     ) -> Union[None, pv.Plotter, ndarray]:
         """
@@ -61,10 +63,8 @@ else:
             The backend to use when plotting in a Jupyter enviroment.
             Default is 'pythreejs'.
         show_edges: bool, Optional
-            If True, the edges of the mesh are shown as a wireframe.
-            This setting conflicts with the setting `render_lines_as_tubes` for
-            1d cells, which might be set to True on the block itself. In this
-            case, 'show_edges' is ignored without warning. Default is True.
+            Whether the edges of the mesh are drawn over 2d and 3d cells, for every
+            block. Default is None, which leaves it to the style of the blocks.
         notebook: bool, Optional
             If True and in a Jupyter enviroment, the plot is embedded
             into the Notebook. Default is False.
@@ -80,14 +80,12 @@ else:
         return_plotter: bool, Optional
             If True, an instance of :class:`pyvista.Plotter` is returned
             without being shown. Default is False.
-        config_key: tuple, Optional
-            A tuple of strings that refer to a configuration for PyVista.
         plotter: pyvista.Plotter, Optional
             A plotter to use. If not provided, a plotter is created in the
             background. Default is None.
         cmap: Union[str, Iterable], Optional
-            A color map for plotting. See PyVista's docs for the details.
-            Default is None.
+            A color map for plotting, for every block. See PyVista's docs for the
+            details. Default is None, which leaves it to the style of the blocks.
         camera_position: tuple, Optional
             Camera position. See PyVista's docs for the details. Default is None.
         lighting: bool, Optional
@@ -102,11 +100,15 @@ else:
             is governed by the configurations of the blocks. If a boolean is provided here,
             it overrides the configurations of the blocks. Default is None.
         opacity: float, Optional
-            The opacity of the mesh. Default is None.
+            The opacity of the mesh, for every block. Default is None, which leaves
+            it to the style of the blocks.
             .. versionadded:: 3.1.0
         style: str, Optional
-            Visualization style of the mesh. Default is None.
-            .. versionadded:: 3.1.0
+            The name of a named style of the blocks (`config.named_styles`). Default
+            is ``"default"``, the style of the blocks (`config.style`). The
+            representation of PyVista (``"wireframe"``, ...) is a backend option,
+            e.g. ``block.config.style.backend_options["pyvista"] = {"style": "wireframe"}``.
+            .. versionchanged:: 4.0.0
         add_legend: bool, Optional
             If True, a legend is added to the plot. Default is False.
             .. versionadded:: 3.1.0
@@ -114,6 +116,10 @@ else:
             Parameters for the legend to be forwarded to the function
             :func:`pyvista.Plotter.add_legend()`. Default is None.
             .. versionadded:: 3.1.0
+        skip_unsupported: bool, Optional
+            If ``True``, the blocks that PyVista has no renderer for are left out;
+            otherwise they raise a ``ValueError``. Default is ``False``.
+            .. versionadded:: 4.0.0
         **kwargs
             Extra keyword arguments passed to `pyvista.Plotter`, if the plotter
             has to be created.
@@ -141,7 +147,17 @@ else:
         if not isinstance(obj, PolyData):  # pragma: no cover
             raise TypeError(f"Expected PolyData, got {type(obj)}.")
 
-        polys = obj.to_pv(deepcopy=deepcopy, multiblock=False, scalars=scalars)
+        if "config_key" in kwargs:
+            raise TypeError(
+                "`config_key` was removed in 4.0: the blocks are drawn with their "
+                "style (`block.config.style`), and alternative styles are named "
+                "styles (`block.config.named_styles`), chosen with `style=name`."
+            )
+
+        obj._check_named_style_(style)
+        drawn = {id(b) for b in blocks_to_draw(obj, "pyvista", skip_unsupported)}
+
+        polys = block_datasets(obj, deepcopy=deepcopy, scalars=scalars)
 
         if isinstance(theme, str):
             try:
@@ -201,39 +217,32 @@ else:
 
         blocks_have_data = obj._has_plot_scalars_(scalars)
 
-        if config_key is None:
-            config_key = obj.__class__._pv_config_key_
-
         for block, poly, has_data in zip(blocks, polys, blocks_have_data):
+            if id(block) not in drawn:
+                continue
             num_dim = block.celldata.Geometry.number_of_spatial_dimensions
-            params = dict(block._get_config_(config_key))
+            resolved = block.resolved_style("pyvista", style)
+            if not resolved.visible:
+                continue
 
-            if has_data:
-                params.pop("color", None)
-
+            # the keywords of the call apply to every block, after the style
+            params = {}
             if cmap is not None:
                 params["cmap"] = cmap
-
-            if (
-                (num_dim > 1)
-                and (show_edges is not None)
-                and ("show_edges" not in params)
-            ):
-                params["show_edges"] = show_edges
-
-            if isinstance(opacity, float) and ("opacity" not in params):
+            if num_dim > 1:
+                if show_edges is not None:
+                    params["show_edges"] = show_edges
+                if edge_color is not None:
+                    params["edge_color"] = edge_color
+            if opacity is not None:
                 params["opacity"] = opacity
-
-            if "style" not in params:
-                params["style"] = style
-
             if isinstance(show_scalar_bar, bool):
                 params["show_scalar_bar"] = show_scalar_bar
 
-            if ("render_lines_as_tubes" in params) and ("show_edges" in params):
-                del params["show_edges"]
-
-            plotter.add_mesh(poly, **params)
+            renderer = find_renderer("pyvista", type(block.celldata))
+            renderer().render(
+                block, resolved, plotter, dataset=poly, has_data=has_data, **params
+            )
 
         if add_legend:
             if legend_params is None:

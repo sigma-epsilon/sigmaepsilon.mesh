@@ -65,16 +65,39 @@ def test_the_reductions_add_up(mesh: PolyData):
     assert (s.id[s.celltypes() == "L2"] == beams.id).all()
 
 
-def test_a_block_without_cross_section_warns(mesh: PolyData):
+def test_a_block_without_cross_section_raises(mesh: PolyData):
     s = mesh["Structure"]
     coords, topo = grid(size=(2, 1, 1), shape=(2, 1, 1), eshape="H8")
     s["Bare"] = LineData(celldata=L2(topology=_edges(topo)))
 
     assert s.length() == pytest.approx(14.0)
     assert s["Solids"].volume() == pytest.approx(2.0)
-    # it counts as 1.0 in 3.8, it raises a ValueError from 4.0 on
-    with pytest.warns(FutureWarning, match=r"\['Structure', 'Bare'\].*'A'"):
-        assert s.volume() == pytest.approx(9.07)
+    # it counted as 1.0 in 3.8
+    with pytest.raises(ValueError, match=r"\['Structure', 'Bare'\].*'A'"):
+        s.volume()
+    # the configuration gives the fallback, and the cells keep their own
+    s.config.attrs.A = 0.5
+    assert s.volume() == pytest.approx(2.0 + 0.07 + 7 * 0.5)
+
+
+def test_volume_inputs_fall_back_to_the_configuration(mesh: PolyData):
+    x = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0]])
+    mesh = PolyData(PointData(x=x))
+    mesh["Parts", "Plate"] = PolyData(T3(topology=np.array([[0, 1, 2]])))
+    plate = mesh["Parts", "Plate"].celldata
+    with pytest.raises(ValueError, match=r"\['Parts', 'Plate'\].*'t'"):
+        plate.thickness()
+    mesh.config.attrs.t = 0.02
+    assert plate.thickness().tolist() == [0.02]
+    mesh["Parts"].config.attrs.t = 0.01  # the nearer block wins
+    assert plate.thickness().tolist() == [0.01]
+    assert plate.volume() == pytest.approx(0.005)
+    mesh["Parts", "Plate"].config.attrs.t = 0.04  # the block of the cells
+    assert plate.thickness().tolist() == [0.04]
+    plate.t = 0.03  # the cells win
+    assert plate.thickness().tolist() == [0.03]
+    # the weights use the volumes once there is a thickness
+    assert plate._weight_volumes_().tolist() == pytest.approx([0.015])
 
 
 def test_areas_are_nan_where_not_defined():
@@ -284,8 +307,8 @@ class TestEdges:
 
     def test_missing_thickness_of_cells_outside_of_a_mesh(self):
         cells = T3(topology=np.array([[0, 1, 2]]))
-        with pytest.warns(FutureWarning, match="a block outside of a mesh"):
-            assert cells.thickness().tolist() == [1.0]
+        with pytest.raises(ValueError, match="a block outside of a mesh"):
+            cells.thickness()
 
     def test_a_view_of_another_length_has_no_ids(self, mesh: PolyData):
         from copy import copy

@@ -94,9 +94,7 @@ extensions = [
     "sphinxcontrib.mermaid",
     "sphinx_inline_tabs",
     #"pyvista.ext.plot_directive",
-    "sphinx_plotly_directive",
     "matplotlib.sphinxext.plot_directive",
-    #"sphinx_k3d_screenshot"
 ]
 
 autosummary_generate = True
@@ -134,7 +132,6 @@ intersphinx_mapping = {
     "scipy": (r"https://docs.scipy.org/doc/scipy/", None),
     "awkward": (r"https://awkward-array.org/doc/main/", None),
     "matplotlib": (r"https://matplotlib.org/stable", None),
-    "k3d": (r"http://k3d-jupyter.org/", None),
     "sphinx": (r"https://www.sphinx-doc.org/en/master", None),
     "pandas": (r"https://pandas.pydata.org/pandas-docs/stable/", None),
     "sigmaepsilon.core": (r"https://sigmaepsiloncore.readthedocs.io/en/latest/", None),

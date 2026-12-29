@@ -12,11 +12,15 @@ from typing import (
     Optional,
     Callable,
     Generator,
+    Literal,
 )
 from types import NoneType
 from collections import defaultdict
+from collections.abc import Mapping
 import warnings
 import importlib
+import os
+from difflib import get_close_matches
 
 from numpy import ndarray
 import numpy as np
@@ -39,8 +43,6 @@ from ..typing import (
 )
 
 from .._deprecation import (
-    called_by_package,
-    warn_removed_plotting,
     DeprecatedClassAttribute,
     caller_stacklevel,
     renamed_keyword,
@@ -48,6 +50,7 @@ from .._deprecation import (
     warn_deprecated,
 )
 from ._state import deepcopy_from_state
+from .blockconfig import Attrs, BlockConfig, Style
 from .cascade import cascade, jagged_rows
 from .pointdata import PointData
 from .registry import containers
@@ -78,7 +81,7 @@ from ..utils.topology import (
     cells_at_nodes,
 )
 from ..helpers import importers, exporters, plotters
-from ..config import __hasvtk__, __haspyvista__, __hask3d__, __hasmatplotlib__
+from ..config import __hasvtk__, __haspyvista__, __hasmatplotlib__
 
 VectorLike = Union[Vector, ndarray]
 
@@ -133,6 +136,10 @@ def _warn_rotation(name: str) -> None:
         DeprecationWarning,
         stacklevel=caller_stacklevel(),
     )
+
+
+# the representations of PyVista, which used to be set with the keyword `style`
+_PYVISTA_REPRESENTATIONS = ("surface", "wireframe", "points", "points_gaussian")
 
 
 class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
@@ -204,14 +211,14 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
     base_label: ClassVar[str | None] = None
 
     pointdata_class: ClassVar[type[PointData]] = PointData
+    # the model of `config` from 4.0 on
+    config_class: ClassVar[type[BlockConfig]] = BlockConfig
     # set by subclasses that use the deprecated `_point_array_class_`
     _pointcloud_class_: ClassVar[type[PointCloud] | None] = None
 
     _point_class_ = DeprecatedClassAttribute("pointdata_class")
     _point_array_class_ = DeprecatedClassAttribute("pointdata_class.pointcloud_class")
     _frame_class_ = CartesianFrame
-    _pv_config_key_ = ("pv", "default")
-    _k3d_config_key_ = ("k3d", "default")
 
     def __init_subclass__(cls, **kwargs) -> NoneType:
         super().__init_subclass__(**kwargs)
@@ -226,6 +233,13 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
                 )
                 setattr(cls, new, cls.__dict__[old])
                 delattr(cls, old)
+        if not (
+            isinstance(cls.config_class, type)
+            and issubclass(cls.config_class, BlockConfig)
+        ):
+            raise TypeError(
+                f"{cls.__name__}.config_class must be a subclass of BlockConfig"
+            )
         containers.register(cls)
 
     def __init__(
@@ -246,12 +260,11 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         # `DeepDict.__init__` comes later, but the ids can be read before it,
         # e.g. by `isinstance` against a protocol on Python 3.10
         self._locked = None
-        self._config = None
+        self._config = self.config_class()
         self._cid2bid = None  # maps cell indices to block indices
         self._bid2b = None  # maps block indices to block addresses
         self._pointdata = None
         self._celldata = None
-        self._init_config_()
 
         self._cache_ = {}  # results computed while the mesh is locked
 
@@ -265,7 +278,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             self.celldata.pointdata = self.pointdata
 
         for key, value in dict(*args, **kwargs).items():
-            _warn_if_not_a_block(key, value)
+            _check_block(key, value)
         super().__init__(*args, **kwargs)
 
         if self.celldata is not None:
@@ -292,6 +305,9 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         self._locked = None
         self._name = state["name"]
         self.__dict__.update(state["attributes"])
+        if not isinstance(self.__dict__.get("_config"), BlockConfig):
+            # the configuration of 3.x, a `DeepDict`, has no counterpart in 4.0
+            self._config = self.config_class()
         # index managers of 3.7, the ids are computed since 3.8
         self.__dict__.pop("_point_index_manager", None)
         self.__dict__.pop("_cell_index_manager", None)
@@ -304,8 +320,21 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             self.celldata.container = self
 
         # The items are set without the hooks of `DeepDict`, because those would
-        # generate new indices.
+        # generate new indices. Items of 3.x that are not blocks are left out.
+        dropped = [
+            key for key, value in state["items"] if not isinstance(value, PolyData)
+        ]
+        if dropped:
+            warnings.warn(
+                f"The items {dropped} of a pickled PolyData are not blocks and are "
+                "left out: from 4.0 on the items of a PolyData are blocks only. Keep "
+                "other data in `block.config.attrs` or `block.config.meta`",
+                UserWarning,
+                stacklevel=2,
+            )
         for key, value in state["items"]:
+            if key in dropped:
+                continue
             dict.__setitem__(self, key, value)
             if isinstance(value, DeepDict):
                 value._parent = self
@@ -321,6 +350,7 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
     def __copy__(self: PolyDataT) -> PolyDataT:
         result = type(self)()
+        result.config = self.config.model_copy(deep=True)
 
         # self
         if self.pointdata is not None:
@@ -328,10 +358,6 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
         if self.celldata is not None:
             result.celldata = self.celldata
-
-        for k, v in self.items():
-            if not isinstance(v, PolyData):
-                result[k] = v
 
         for k, v in self.__dict__.items():
             if k not in result.__dict__:
@@ -345,12 +371,8 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
             if len(addr) > l0:
                 # mesh object
                 b_result = PolyData(b.pointdata, b.celldata)
+                b_result.config = b.config.model_copy(deep=True)
                 result[addr[l0:]] = b_result
-
-                # other data
-                for k, v in b.items():
-                    if not isinstance(v, PolyData):
-                        b_result[k] = v
 
                 for k, v in b.__dict__.items():
                     if k not in b_result.__dict__:
@@ -376,22 +398,43 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         return deepcopy(self)
 
     def __getitem__(self: PolyDataT, key) -> PolyDataT:
-        if not self.locked and not isinstance(key, (list, tuple)):
+        """
+        Returns the block of a key, or of a tuple of keys for a nested block.
+
+        A missing key raises a :class:`KeyError` that names close matches. Nested
+        blocks are created in one step with a tuple key.
+
+        .. versionchanged:: 4.0.0
+            A missing key raises a :class:`KeyError` instead of creating a block.
+
+        Examples
+        --------
+        >>> from sigmaepsilon.mesh import PolyData
+        >>> mesh = PolyData()
+        >>> mesh["Solids", "Part1"] = PolyData()
+        >>> mesh["Solids"].address
+        ['Solids']
+        >>> mesh["Solds"]  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+        ...
+        KeyError: "No block 'Solds' in the root (did you mean 'Solids'?)..."
+        """
+        if not isinstance(key, (list, tuple)):
             plain = key.wrapped if isinstance(key, Key) else key
             if isinstance(plain, Hashable) and not dict.__contains__(self, plain):
-                warn_change(
-                    f"Reading the missing key {plain!r} of a PolyData creates a "
-                    "block; from 4.0 on it raises a KeyError. Create nested blocks "
-                    'with a tuple key, e.g. `mesh["A", "Part1"] = PolyData(...)`',
-                    FutureWarning,
-                    stacklevel=caller_stacklevel(),
-                )
+                raise KeyError(_missing_block_message(self, plain))
         return super().__getitem__(key)
 
     def __setitem__(self, key, value) -> NoneType:
-        if not isinstance(key, (list, tuple)) and not called_by_package():
-            # copies made by the package set the items again, they don't warn
-            _warn_if_not_a_block(key.wrapped if isinstance(key, Key) else key, value)
+        """
+        Sets a block, or a nested block with a tuple of keys, creating the blocks
+        between.
+
+        .. versionchanged:: 4.0.0
+            The items are blocks only, anything else raises a :class:`TypeError`.
+        """
+        if not isinstance(key, (list, tuple)):
+            _check_block(key.wrapped if isinstance(key, Key) else key, value)
         super().__setitem__(key, value)
 
     @property
@@ -534,6 +577,204 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         bids = np.concatenate(bids)
         cid2bid = {cid: bid for cid, bid in zip(cids, bids)}
         return bid2b, cid2bid
+
+    def to_dict(self) -> dict[str, Any]:
+        """
+        Returns the format-neutral description of the mesh, or of the subtree of this
+        block, and the arrays it refers to: a dict with the keys ``"description"``
+        (JSON values only) and ``"arrays"`` (NumPy arrays by name). The file formats
+        are built on it, and :meth:`from_dict` builds the mesh again.
+
+        See :mod:`sigmaepsilon.mesh.io.description` for what is saved.
+
+        .. versionadded:: 4.0.0
+
+        Examples
+        --------
+        >>> from sigmaepsilon.mesh import PolyData, PointData, CartesianFrame, grid
+        >>> from sigmaepsilon.mesh.cells import H8
+        >>> coords, topology = grid(size=(1, 1, 1), shape=(2, 2, 2), eshape="H8")
+        >>> frame = CartesianFrame(dim=3)
+        >>> mesh = PolyData(pointdata=PointData(x=coords, frame=frame))
+        >>> mesh["Solids"] = PolyData(celldata=H8(topology=topology, frames=frame))
+        >>> mesh["Solids"].config.attrs.material = "steel"
+        >>> d = mesh.to_dict()
+        >>> sorted(d)
+        ['arrays', 'description']
+        >>> PolyData.from_dict(d)["Solids"].config.attrs.material
+        'steel'
+        """
+        from ..io.description import to_dict
+
+        return to_dict(self)
+
+    @classmethod
+    def from_dict(
+        cls: type[PolyDataT],
+        d: Mapping[str, Any],
+        *,
+        resolve: Literal["saved", "base"] = "saved",
+        migrate: bool = True,
+        on_newer: Literal["opaque", "error"] = "opaque",
+        on_missing: Literal["opaque", "error"] = "opaque",
+    ) -> PolyDataT:
+        """
+        Builds a mesh from the output of :meth:`to_dict`.
+
+        The mesh comes back as the classes it was saved with, as long as the class of
+        the root is this class or a subclass of it.
+
+        .. versionadded:: 4.0.0
+
+        Parameters
+        ----------
+        d: Mapping
+            A dict with the keys ``"description"`` and ``"arrays"``.
+        resolve: str, Optional
+            ``"saved"`` for the classes the mesh was saved with, read through the
+            entry points of other packages if necessary. ``"base"`` for the nearest
+            classes of `sigmaepsilon.mesh` only, without reading any entry point.
+            Default is ``"saved"``.
+        migrate: bool, Optional
+            If False, fields saved with an older schema version of their package
+            raise instead of being migrated. Default is True.
+        on_newer: str, Optional
+            ``"opaque"`` keeps the fields of a package that are newer than the
+            installed version as they are, with a warning, and saves them again
+            unchanged; ``"error"`` raises. Default is ``"opaque"``.
+        on_missing: str, Optional
+            The same for the fields of a package that isn't installed. Default is
+            ``"opaque"``.
+
+        Raises
+        ------
+        TypeError
+            If the saved class of the root isn't this class or a subclass of it.
+        ValueError
+            If `d` isn't the description of a mesh, or the fields of a package can't
+            be loaded (see :mod:`~sigmaepsilon.mesh.io.migrations`).
+
+        Examples
+        --------
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PolyData, LineData, PointData
+        >>> from sigmaepsilon.mesh.cells import L2
+        >>> points = PointData(x=np.eye(3))
+        >>> mesh = LineData(points, L2(topology=np.array([[0, 1], [1, 2]])))
+        >>> type(PolyData.from_dict(mesh.to_dict())).__name__
+        'LineData'
+        """
+        from ..io.description import from_dict
+
+        return from_dict(
+            d,
+            cls,
+            resolve=resolve,
+            migrate=migrate,
+            on_newer=on_newer,
+            on_missing=on_missing,
+        )
+
+    def save(self, path: str | os.PathLike, **options) -> NoneType:
+        """
+        Saves the mesh, or the subtree of this block, to a file. The suffix of the
+        file name chooses the format, there is no default:
+
+        - ``.npz``: a NumPy archive, needs nothing beyond NumPy. Options:
+          ``compress`` (default False).
+        - ``.h5`` or ``.hdf5``: HDF5, needs `h5py` (``pip install
+          sigmaepsilon.mesh[hdf5]``). Options: ``compression`` (default
+          ``"gzip"``) and ``compression_opts``.
+
+        Every format saves everything :meth:`to_dict` describes, so :meth:`load`
+        gives back the same mesh.
+
+        .. versionadded:: 4.0.0
+
+        Raises
+        ------
+        ValueError
+            If the file name has no suffix, or a suffix that names no format.
+        ImportError
+            If the format needs a package that isn't installed.
+
+        Examples
+        --------
+        >>> import os, tempfile
+        >>> import numpy as np
+        >>> from sigmaepsilon.mesh import PolyData, PointData
+        >>> from sigmaepsilon.mesh.cells import T3
+        >>> mesh = PolyData(PointData(x=np.eye(3)), T3(topology=np.array([[0, 1, 2]])))
+        >>> path = os.path.join(tempfile.mkdtemp(), "model.npz")
+        >>> mesh.save(path)
+        >>> type(PolyData.load(path).celldata).__name__
+        'T3'
+        >>> mesh.save("model")
+        Traceback (most recent call last):
+        ...
+        ValueError: The file name 'model' has no suffix, so it names no format; use one of .h5, .hdf5, .npz
+        """
+        from ..io.backends import save
+
+        save(self, path, **options)
+
+    @classmethod
+    def load(
+        cls: type[PolyDataT],
+        path: str | os.PathLike,
+        *,
+        resolve: Literal["saved", "base"] = "saved",
+        migrate: bool = True,
+        on_newer: Literal["opaque", "error"] = "opaque",
+        on_missing: Literal["opaque", "error"] = "opaque",
+    ) -> PolyDataT:
+        """
+        Loads a mesh from a file saved with :meth:`save`, in the format named by the
+        suffix of the file name.
+
+        The mesh comes back as the classes it was saved with, as long as the class of
+        the root is this class or a subclass of it, see :meth:`from_dict`.
+
+        .. versionadded:: 4.0.0
+
+        Parameters
+        ----------
+        path: str or os.PathLike
+            The file.
+        resolve: str, Optional
+            ``"saved"`` for the classes the mesh was saved with, ``"base"`` for the
+            nearest classes of `sigmaepsilon.mesh` only, see :meth:`from_dict`.
+            Default is ``"saved"``.
+        migrate: bool, Optional
+            If False, fields saved with an older schema version of their package
+            raise instead of being migrated. Default is True.
+        on_newer: str, Optional
+            ``"opaque"`` keeps the fields of a package that are newer than the
+            installed version as they are, with a warning, and saves them again
+            unchanged; ``"error"`` raises. Default is ``"opaque"``.
+        on_missing: str, Optional
+            The same for the fields of a package that isn't installed. Default is
+            ``"opaque"``.
+
+        Raises
+        ------
+        ValueError
+            If the file isn't a `sigmaepsilon.mesh` file, its name names no format,
+            or the fields of a package can't be loaded (see
+            :mod:`~sigmaepsilon.mesh.io.migrations`).
+        TypeError
+            If the saved class of the root isn't this class or a subclass of it.
+        """
+        from ..io.backends import load
+
+        return load(
+            path,
+            cls,
+            resolve=resolve,
+            migrate=migrate,
+            on_newer=on_newer,
+            on_missing=on_missing,
+        )
 
     @classmethod
     def read(
@@ -741,40 +982,192 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
         return ak_pd.to_list(), ak_cd.to_list()
 
     @property
-    def config(self) -> DeepDict:
+    def config(self) -> BlockConfig:
         """
-        Returns the configuration object.
+        Returns the configuration of the block, an instance of the `config_class` of
+        its class: its attributes (`attrs`), its style (`style`, `backend_styles`,
+        `named_styles`) and the metadata of other tools (`meta`).
 
-        Returns
-        -------
-        :class:`linkeddeepdict.LinkedDeepDict`
-            The configuration object.
+        The configuration holds only the values set on this block. The values that
+        cascade are resolved by :meth:`resolved_attrs` and :meth:`resolved_style`.
 
         Example
         -------
-        >>> from sigmaepsilon.mesh.downloads import download_stand
-        >>> mesh = download_stand(read=True)
-
-        To set configuration values related to plotting with `pyVista`,
-        do the following:
-
-        >>> mesh.config['pyvista', 'plot', 'color'] = 'red'
-        >>> mesh.config['pyvista', 'plot', 'style'] = 'wireframe'
-
-        Then, when it comes to plotting, you can specify your configuration
-        with the `config_key` keyword argument:
-
-        >>> mesh.pvplot(config_key=('pyvista', 'plot'))  # doctest: +SKIP
-
-        This way, you can store several different configurations for
-        different scenarios.
+        >>> from sigmaepsilon.mesh import PolyData
+        >>> from sigmaepsilon.mesh.data import Style
+        >>> mesh = PolyData()
+        >>> mesh["A"] = PolyData()
+        >>> mesh.config.attrs.material = "steel"
+        >>> mesh.config.style.opacity = 0.5
+        >>> mesh.config.backend_styles["matplotlib"] = Style(line_width=1.0)
+        >>> mesh.config.meta["axisvm"] = {"domain_id": 12}
+        >>> mesh["A"].resolved_attrs().material
+        'steel'
+        >>> mesh["A"].config.local_values()
+        {}
         """
         return self._config
 
-    def _init_config_(self):
-        self._config = DeepDict()
-        key = self.__class__._pv_config_key_
-        self.config[key]["show_edges"] = True
+    @config.setter
+    def config(self, value: BlockConfig | dict) -> None:
+        if not isinstance(value, self.config_class):
+            if isinstance(value, BlockConfig):
+                value = value.local_values()
+            value = self.config_class.model_validate(value)
+        self._config = value
+
+    def _config_chain_(self) -> Iterator["PolyData"]:
+        """The block itself, then the blocks above it, up to the root."""
+        block = self
+        while isinstance(block, PolyData):
+            yield block
+            block = block.parent
+
+    def _resolved_attr_(self, name: str) -> Any:
+        """
+        Returns the resolved value of one attribute: the value set on the block, or
+        for an attribute that cascades, the value set on the nearest block above it,
+        or the default.
+        """
+        attrs = self.config.attrs
+        if name in type(attrs).cascading():
+            for block in self._config_chain_():
+                other = block.config.attrs
+                if name in other.model_fields_set and name in type(other).cascading():
+                    return getattr(other, name)
+        return attrs.get(name)
+
+    def _check_named_style_(self, name: str) -> NoneType:
+        """
+        Raises a `KeyError` if no block of the subtree, nor a block above it, has the
+        named style `name`.
+        """
+        if name == "default":
+            return
+        blocks = [*self.blocks(inclusive=True, deep=True), *self._config_chain_()]
+        if any(name in block.config.named_styles for block in blocks):
+            return
+        hint = ""
+        if name in _PYVISTA_REPRESENTATIONS:
+            hint = (
+                "; the representation of PyVista is a backend option, e.g. "
+                f"`config.style.backend_options['pyvista'] = {{'style': {name!r}}}`"
+            )
+        raise KeyError(f"No block of the mesh has a named style {name!r}{hint}")
+
+    def resolved_attrs(self) -> Attrs:
+        """
+        Returns a new instance of the attributes of the block, with the values that
+        cascade resolved: the attributes marked with `Cascade()` that the block
+        doesn't set are taken from the nearest block above it that sets them. The
+        other attributes and the undeclared keys are those of the block.
+
+        Example
+        -------
+        >>> from sigmaepsilon.mesh import PolyData
+        >>> mesh = PolyData()
+        >>> mesh["A"] = PolyData()
+        >>> mesh.config.attrs.material = "steel"
+        >>> mesh.config.attrs.name = "bridge"
+        >>> attrs = mesh["A"].resolved_attrs()
+        >>> attrs.material, attrs.name
+        ('steel', None)
+        >>> mesh["A"].config.attrs.material = None
+        >>> mesh["A"].resolved_attrs().material is None
+        True
+        """
+        attrs = self.config.attrs
+        values = attrs.local_values()
+        ancestors = list(self._config_chain_())[1:]
+        for name in type(attrs).cascading() - values.keys():
+            for block in ancestors:
+                other = block.config.attrs
+                if name in other.model_fields_set and name in type(other).cascading():
+                    values[name] = getattr(other, name)
+                    break
+        return type(attrs).model_validate(deepcopy(values))
+
+    def resolved_style(
+        self, backend: str | NoneType = None, name: str = "default"
+    ) -> Style:
+        """
+        Returns a new instance of the style of the block, resolved for a backend.
+
+        Each property is looked up, and the first value set wins:
+
+        1. with a `name` other than ``"default"``, in the named style `name` of the
+           block, then of each block above it (a block without it is resolved as
+           with the default style);
+        2. on the block itself, in `backend_styles[backend]`, then in `style`;
+        3. on each block above it, up to the root, in the same order;
+        4. in the preset of the backend for the cells of the block;
+        5. in the default of the style.
+
+        The backend options are merged per option in the same order.
+
+        Parameters
+        ----------
+        backend: str, Optional
+            The plotting backend. The default is the backend a plot uses by default.
+        name: str, Optional
+            The name of a named style. Default is ``"default"``, the style of the
+            block.
+
+        Example
+        -------
+        >>> from sigmaepsilon.mesh import PolyData
+        >>> from sigmaepsilon.mesh.data import Style
+        >>> mesh = PolyData()
+        >>> mesh["A"] = PolyData()
+        >>> mesh.config.style.color = "red"
+        >>> mesh.config.backend_styles["matplotlib"] = Style(line_width=1.0)
+        >>> mesh["A"].config.style.line_width = 3.0
+        >>> mesh["A"].resolved_style("matplotlib").line_width
+        3.0
+        >>> mesh["A"].resolved_style("matplotlib").color
+        'red'
+        """
+        # pylint: disable=import-outside-toplevel  # `plotting` imports `data`
+        from ..plotting.registry import default_backend, get_backend, preset_values
+
+        if backend is None:
+            backend = default_backend()
+        else:
+            get_backend(backend)
+        style_class = type(self.config.style)
+        properties = style_class.properties()
+        chain = list(self._config_chain_())
+
+        sources: list[dict] = []
+        if name != "default":
+            named = [
+                b.config.named_styles[name]
+                for b in chain
+                if name in b.config.named_styles
+            ]
+            sources.extend(style.local_values() for style in named)
+        for block in chain:
+            config = block.config
+            if backend in config.backend_styles:
+                sources.append(config.backend_styles[backend].local_values())
+            sources.append(config.style.local_values())
+        if self.celldata is not None:
+            sources.append(preset_values(backend, type(self.celldata)))
+
+        values: dict[str, Any] = {}
+        options: dict[str, dict[str, Any]] = {}
+        for source in sources:
+            for key, value in source.items():
+                if key == "backend_options":
+                    for target, target_options in value.items():
+                        merged = options.setdefault(target, {})
+                        for option, option_value in target_options.items():
+                            merged.setdefault(option, option_value)
+                elif key in properties:
+                    values.setdefault(key, value)
+        if options:
+            values["backend_options"] = options
+        return style_class.model_validate(deepcopy(values))
 
     @property
     def pim(self) -> IndexManager | NoneType:
@@ -2205,38 +2598,33 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
                 raise ValueError("'scalars' must be a string or a NumPy array")
         return res
 
-    def _get_config_(self, key: str) -> dict:
-        if key in self.config:
-            return self.config[key]
-        else:
-            if self.parent is not None:
-                return self.parent._get_config_(key)
-            else:
-                return {}
-
     if __hasvtk__:
         import vtk
 
         def to_vtk(
-            self, deepcopy: bool = False, multiblock: bool = False
+            self, multiblock: bool = False
         ) -> vtk.vtkUnstructuredGrid | vtk.vtkMultiBlockDataSet:
             """
-            Returns the mesh as a `VTK` object.
+            Returns the cells of the subtree as a `VTK` object, for other programs:
+            one grid with the points the cells use, the cells in tree order and the
+            fields every block has. See :func:`~sigmaepsilon.mesh.io.to_vtk.to_vtk`.
+
+            .. versionchanged:: 4.0.0
+                One grid of the subtree instead of a list of grids of its blocks;
+                the `deepcopy` keyword is removed.
 
             Parameters
             ----------
-            deepcopy: bool, Optional
-                Default is False.
             multiblock: bool, Optional
-                Wether to return the blocks as a `vtkMultiBlockDataSet` or a list
-                of `vtkUnstructuredGrid` instances. Default is False.
+                If True, a `vtkMultiBlockDataSet` with a grid for each cell block.
+                Default is False.
 
             Returns
             -------
             vtk.vtkUnstructuredGrid or vtk.vtkMultiBlockDataSet
             """
             exporter: Callable = exporters["vtk"]
-            return exporter(self, deepcopy=deepcopy, multiblock=multiblock)
+            return exporter(self, multiblock=multiblock)
 
     if __hasvtk__ and __haspyvista__:
         import vtk
@@ -2244,79 +2632,32 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 
         def to_pv(
             self,
-            deepcopy: bool = False,
             multiblock: bool = False,
             scalars: str | ndarray | NoneType = None,
         ) -> pv.UnstructuredGrid | pv.MultiBlock:
             """
-            Returns the mesh as a `PyVista` object, optionally set up with data.
+            Returns the cells of the subtree as a `PyVista` object, see
+            :func:`~sigmaepsilon.mesh.io.to_pyvista.to_pv`.
+
+            .. versionchanged:: 4.0.0
+                One grid of the subtree instead of a list of grids of its blocks;
+                the `deepcopy` keyword is removed.
 
             Parameters
             ----------
-            deepcopy: bool, Optional
-                Default is False.
             multiblock: bool, Optional
-                Wether to return the blocks as a `vtkMultiBlockDataSet` or a list
-                of `vtkUnstructuredGrid` instances. Default is False.
+                If True, a `pyvista.MultiBlock` with a grid for each cell block.
+                Default is False.
             scalars: str or numpy.ndarray, Optional
-                A string or an array describing scalar data. Default is None.
+                The name of a field to make the active scalars, or values for each
+                point of the mesh or each cell of the subtree. Default is None.
 
             Returns
             -------
             pyvista.UnstructuredGrid or pyvista.MultiBlock
             """
             exporter: Callable = exporters["PyVista"]
-            return exporter(
-                self, deepcopy=deepcopy, multiblock=multiblock, scalars=scalars
-            )
-
-    if __hask3d__:
-        import k3d
-
-        def to_k3d(self, *args, **kwargs) -> k3d.Plot:
-            """
-            Returns the mesh as a k3d mesh object. All arguments are forwarded to
-            :func:~`sigmaepsilon.mesh.io.to_k3d.to_k3d`, refer to its documentation
-            for the details.
-
-            :: warning:
-                Calling this method raises a UserWarning inside the `traittypes`
-                package saying "Given trait value dtype 'float32' does not match
-                required type 'float32'." However, plotting seems to be fine.
-
-            Returns
-            -------
-            k3d.Plot
-                A K3D Plot Widget, which is a result of a call to `k3d.plot`.
-            """
-            warn_removed_plotting("PolyData.to_k3d", "K3D")
-            exporter: Callable = exporters["k3d"]
-            return exporter(self, *args, **kwargs)
-
-        def k3dplot(self, *args, **kwargs) -> k3d.Plot:
-            """
-            Convenience function for plotting the mesh using K3D. All arguments are
-            forwarded to :func:~`sigmaepsilon.mesh.plotting.k3dplot.k3dplot`, refer the
-            documentation of this function for the details.
-
-            .. warning::
-                During this call there is a UserWarning saying 'Given trait value dtype
-                "float32" does not match required type "float32"'. Although this is weird,
-                plotting seems to be just fine.
-
-            Returns
-            -------
-            k3d.Plot
-                A K3D Plot Widget, which is a result of a call to `k3d.plot`.
-
-            See Also
-            --------
-            :func:`to_k3d`
-            :func:`k3d.plot`
-            """
-            warn_removed_plotting("PolyData.k3dplot", "K3D")
-            plotter: Callable = plotters["k3d"]
-            return plotter(self, *args, **kwargs)
+            return exporter(self, multiblock=multiblock, scalars=scalars)
 
     if __haspyvista__:
         import pyvista as pv
@@ -2349,41 +2690,64 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
     def plot(
         self,
         *,
+        backend: str | NoneType = None,
+        style: str = "default",
+        skip_unsupported: bool = False,
         notebook: bool = False,
-        backend: str = "pyvista",
-        config_key: str | NoneType = None,
         **kwargs,
     ) -> Any:
         """
-        Plots the mesh using supported backends. The default backend is PyVista.
+        Plots the mesh, every block with its style resolved for the backend.
+
+        One plot uses one backend for the whole mesh. A backend named explicitly is
+        used as is. Without a name, PyVista is used; if PyVista isn't installed,
+        matplotlib is used with a warning if it can draw every block, otherwise it
+        raises an ``ImportError``. The backend is never stored on a block.
 
         Parameters
         ----------
-        notebook: bool, Optional
-            Whether to plot in an IPython notebook enviroment. This is only
-            available for PyVista at the moment. Default is False.
         backend: str, Optional
-            The backend to use. Valid options are 'k3d' and 'pyvista'.
-            Default is 'pyvista'.
-        config_key: str, Optional
-            A configuration key if the block were configured previously.
+            ``"pyvista"`` or ``"matplotlib"``, or another registered backend.
             Default is None.
+        style: str, Optional
+            The name of a named style of the blocks (`config.named_styles`). Default
+            is ``"default"``, the style of the blocks (`config.style`).
+        skip_unsupported: bool, Optional
+            If ``True``, the blocks that the backend can't draw (3d cells with
+            matplotlib) are left out; otherwise they raise a ``ValueError``.
+            Default is ``False``.
+        notebook: bool, Optional
+            Whether to plot in an IPython notebook enviroment, for PyVista.
+            Default is False.
         **kwargs: dict, Optional
-            Extra keyword arguments forwarded to the plotter function according
-            to the selected backend.
+            Keyword arguments for the plotting function of the backend:
+            :func:`~sigmaepsilon.mesh.plotting.pvplot` or
+            :func:`~sigmaepsilon.mesh.plotting.mplplot`. Those that the function
+            doesn't take go to the backend for every block, after the style.
+
+        Example
+        -------
+        >>> from sigmaepsilon.mesh import PolyData, PointData
+        >>> from sigmaepsilon.mesh.cells import Q4
+        >>> from sigmaepsilon.mesh.grid import grid
+        >>> coords, topo = grid(size=(2, 1), shape=(4, 2), eshape="Q4")
+        >>> mesh = PolyData(PointData(x=coords), Q4(topology=topo))
+        >>> ax = mesh.plot(backend="matplotlib")
 
         See Also
         --------
-        :func:`pvplot`
-        :func:`k3dplot`
+        :func:`~sigmaepsilon.mesh.plotting.pvplot`
+        :func:`~sigmaepsilon.mesh.plotting.mplplot`
         """
-        backend = backend.lower()
-        if backend == "k3d":
-            warn_removed_plotting('PolyData.plot(backend="k3d")', "K3D")
-        if notebook and backend == "k3d":
-            return self.k3dplot(config_key=config_key, **kwargs)
-        elif backend == "pyvista":
-            return self.pvplot(notebook=notebook, config_key=config_key, **kwargs)
+        # pylint: disable=import-outside-toplevel  # `plotting` imports `data`
+        from ..plotting.registry import choose_backend
+
+        chosen = choose_backend(self, backend)
+        if chosen.name == "pyvista":
+            kwargs["notebook"] = notebook
+        return chosen.plot(
+            self, style=style, skip_unsupported=skip_unsupported, **kwargs
+        )
 
     def __after_join_parent__(
         self, parent: DeepDict, key: Hashable | NoneType = None
@@ -2403,27 +2767,34 @@ class PolyData(DeepDict[Hashable, PDP | Any], Generic[PointDataT, CellDataT]):
 containers.register(PolyData)
 
 
-def _warn_if_not_a_block(key: Any, value: Any) -> None:
+def _check_block(key: Any, value: Any) -> None:
     if isinstance(value, PolyData):
         return
     if key == "frame" and isinstance(value, FrameLike):
-        warn_change(
-            "`frame` is not a keyword of PolyData: the frame is stored as an item "
-            "named 'frame', and the points keep their own frame. From 4.0 on the "
-            "items of a PolyData are blocks only, and other items raise a TypeError. "
-            "Give the frame to the points, e.g. `PointData(x=coords, frame=frame)`",
-            FutureWarning,
-            stacklevel=caller_stacklevel(),
+        raise TypeError(
+            "`frame` is not a keyword of PolyData, the items of a PolyData are "
+            "blocks only. Give the frame to the points, e.g. "
+            "`PointData(x=coords, frame=frame)`"
         )
-        return
-    warn_change(
+    raise TypeError(
         f"The item {key!r} of a PolyData is a {type(value).__name__}, not a "
-        "PolyData; from 4.0 on the items of a PolyData are blocks only, and other "
-        "items raise a TypeError. Keep other data in the configuration of the block "
-        "(`block.config`), and values per point or cell in `pointdata.data` or "
-        "`celldata.data`",
-        FutureWarning,
-        stacklevel=caller_stacklevel(),
+        "PolyData: the items of a PolyData are blocks only. Keep data of your own "
+        "in `block.config.attrs` (e.g. `block.config.attrs.material = 'steel'`), "
+        "data of other tools in `block.config.meta`, and values per point or cell "
+        "in `pointdata.data` or `celldata.data`"
+    )
+
+
+def _missing_block_message(block: PolyData, key: Hashable) -> str:
+    message = f"No block {key!r} in {_block_name(block)}"
+    names = [k for k in dict.keys(block) if isinstance(k, str)]
+    if isinstance(key, str):
+        close = get_close_matches(key, names, n=3)
+        if close:
+            message += f" (did you mean {' or '.join(map(repr, close))}?)"
+    return (
+        message + ". Create nested blocks with a tuple key, e.g. "
+        "`mesh['A', 'Part1'] = PolyData(...)`"
     )
 
 

@@ -16,7 +16,7 @@ from .topoarray import TopologyArray
 from .triang import triangulate
 from .grid import grid
 from .cellapproximator import LagrangianCellApproximator
-from .io import from_pv, from_meshio, to_vtk, to_pv, to_k3d
+from .io import from_pv, from_meshio, to_vtk, to_pv
 from .plotting import pvplot
 
 __all__ = [
@@ -39,7 +39,6 @@ __all__ = [
     "from_meshio",
     "to_pv",
     "to_vtk",
-    "to_k3d",
     #
     "pvplot",
 ]

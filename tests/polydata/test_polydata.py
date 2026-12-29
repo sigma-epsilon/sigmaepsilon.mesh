@@ -10,7 +10,6 @@ import meshio
 
 from sigmaepsilon.core.testing import SigmaEpsilonTestCase
 from sigmaepsilon.core.warning import SigmaEpsilonPerformanceWarning
-from sigmaepsilon.deepdict.exceptions import DeepDictLockedError
 from sigmaepsilon.mesh import PolyData, PointData, CartesianFrame, triangulate
 from sigmaepsilon.mesh.data.trimesh import TriMesh
 from sigmaepsilon.mesh.data.celldata import CellData
@@ -235,7 +234,7 @@ class TestPolyDataMultiBlock(SigmaEpsilonTestCase):
         def boo():
             self.mesh["grids", "Q4"]
 
-        self.assertFailsProperly(DeepDictLockedError, boo)
+        self.assertFailsProperly(KeyError, boo)
 
     def test_replace(self):
         A = StandardFrame(dim=3)

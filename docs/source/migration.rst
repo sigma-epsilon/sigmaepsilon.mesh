@@ -422,7 +422,9 @@ method of its own with the decorator ``sigmaepsilon.mesh.data.cascade.cascade``.
 
 A 2d cell without a thickness ``t`` and a 1d cell without a cross-sectional area
 ``A`` count as 1.0 in a volume, with a ``FutureWarning``; from 4.0 on ``volumes()``
-raises ``ValueError``. Give them to the cells, ``L2(topology=..., A=0.01)``. The
+raises ``ValueError``. Give them to the cells, ``L2(topology=..., A=0.01)``, or, from
+4.0 on, to the configuration of their block or of a block above it,
+``mesh["Frame"].config.attrs.A = 0.01`` (see `Configuration of a block`_). The
 default weights of ``pull`` and ``nodal_distribution_factors`` use the length or
 the area of these cells, without a warning.
 
@@ -431,8 +433,10 @@ Keys
 ====
 
 *Changed in 3.8.* Reading a missing key of an unlocked mesh creates an empty block
-and warns with a ``FutureWarning``; from 4.0 on it raises ``KeyError``, so a typo is
-caught. Create nested blocks with a tuple key:
+and warns with a ``FutureWarning``. *Changed in 4.0.* It raises ``KeyError``, on a
+locked mesh too (``DeepDictLockedError`` before), and names close matches, e.g.
+``No block 'Solds' in the root (did you mean 'Solids'?)``. Create nested blocks with
+a tuple key:
 
 .. list-table::
    :header-rows: 1
@@ -447,8 +451,10 @@ Items
 =====
 
 *Changed in 3.8.* The items of a ``PolyData`` are blocks. In 3.x an item of another
-type is still stored, with a ``FutureWarning``; from 4.0 on it raises ``TypeError``.
-The same goes for keywords of the constructor that are not blocks. ``frame=`` is one of
+type is still stored, with a ``FutureWarning``. *Changed in 4.0.* It raises
+``TypeError``, and so do keywords of the constructor that are not blocks. A pickle of
+3.x is loaded without the items that are not blocks, with a ``UserWarning`` that
+names them. ``frame=`` is one of
 them: it never set a frame, it stored the frame as an item named ``'frame'``, so the
 points kept their own frame.
 
@@ -460,19 +466,83 @@ points kept their own frame.
    * - ``PolyData(pd, cd, frame=frame)``
      - ``PolyData(PointData(x=coords, frame=frame), cd)``
    * - ``mesh["Solids"]["material"] = "steel"``
-     - keep it in the configuration of the block, ``mesh["Solids"].config``
+     - an attribute of the block, ``mesh["Solids"].config.attrs.material = "steel"``
+       (4.0), or the metadata of another tool, ``mesh["Solids"].config.meta["tool"]``
    * - ``mesh["Solids"]["density"] = values``, one value per cell
      - ``mesh["Solids"].celldata.data["density"] = values``
 
-The configuration of a block changes in 4.0, see the changelog of 4.0.
+The configuration of a block changes in 4.0, see `Configuration of a block`_.
+
+
+Configuration of a block
+========================
+
+*Changed in 4.0, without a transition.* ``block.config`` is a pydantic model, an
+instance of the ``config_class`` of the class of the block, instead of a ``DeepDict``
+of plotting settings. It has three parts:
+
+- ``config.attrs``: the attributes of the block, e.g. ``material``, ``name``, the
+  thickness ``t`` of 2d cells and the cross-sectional area ``A`` of 1d cells. The
+  attributes ``material``, ``t`` and ``A`` cascade: a block that doesn't set them takes
+  them from the nearest block above it. Undeclared keys are allowed, with JSON values,
+  and don't cascade.
+- ``config.style``: how the block looks, for every backend. Every property cascades,
+  and an unknown name raises. ``config.backend_styles[backend]`` overrides properties
+  for one backend, ``config.named_styles[name]`` holds alternative styles, and
+  ``config.style.backend_options[backend]`` holds keyword arguments passed to one
+  backend as they are.
+- ``config.meta``: the metadata of other tools, namespaced by tool, never read by the
+  library.
+
+The configuration holds only the values set on the block; ``block.resolved_attrs()``
+and ``block.resolved_style(backend)`` return them together with what the blocks above
+set. The defaults of the backends for a kind of cells, e.g. lines drawn as black tubes
+by PyVista, are presets of ``sigmaepsilon.mesh.plotting``, changed with
+``presets("pyvista", dim=1)``; ``LineData`` no longer writes them into every block.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``block.config["pyvista", "plot", "color"] = "red"``,
+       ``block.config[PolyData._pv_config_key_]["color"] = "red"``
+     - ``block.config.style.color = "red"``
+   * - ``"line_width"``, ``"render_lines_as_tubes"``, ``"show_edges"``,
+       ``"edge_color"``, ``"opacity"``, ``"cmap"``, ``"point_size"``
+     - ``line_width`` (1d cells) or ``edge_width`` (the edges of 2d and 3d cells),
+       ``tube``, ``show_edges``, ``edge_color``, ``opacity``, ``cmap``, ``point_size``
+       of ``config.style``
+   * - other keyword arguments of PyVista, e.g. ``"scalars"``, ``"label"``,
+       ``"style"``
+     - ``block.config.style.backend_options["pyvista"] = {"label": "beams"}``
+   * - ``mesh.pvplot(config_key=("pyvista", "plot"))``
+     - ``mesh.pvplot()``, which uses the style of the blocks
+   * - several configurations, ``config["A", ...]`` and ``config["B", ...]``, chosen
+       with ``config_key=["B"]``
+     - ``block.config.named_styles["B"] = Style(line_width=3)``, chosen with
+       ``mesh.pvplot(style="B")``
+   * - ``pvplot(style="wireframe")``, the representation of PyVista
+     - ``block.config.style.backend_options["pyvista"] = {"style": "wireframe"}``;
+       ``style`` names a named style
+   * - ``block.config["k3d", "plot", ...]``
+     - the style of the block, ``block.config.style``, for PyVista or Matplotlib (K3D
+       is removed, see `Plotting with K3D and Plotly`_)
+   * - ``_init_config_`` of a subclass
+     - a preset, ``register_preset("pyvista", celltype="MyCell", style=Style(...))``,
+       or a ``config_class`` with models of its own
+
+The configuration is copied and pickled with the block. A pickle of 3.x loads with an
+empty configuration.
 
 
 Plotting with K3D and Plotly
 ============================
 
-*Deprecated in 3.8.* 4.0 removes the support of K3D and Plotly. The functions and
-methods below warn with a ``DeprecationWarning``. Plot with PyVista or Matplotlib
-instead.
+*Deprecated in 3.8, removed in 4.0.* The support of K3D and Plotly is removed, with the
+functions and methods below, the flags ``__hask3d__`` and ``__hasplotly__`` of
+``sigmaepsilon.mesh.config``, and the backends ``"k3d"`` and ``"plotly"`` of ``plot``,
+which raise ``ValueError``. Plot with PyVista or Matplotlib instead.
 
 .. list-table::
    :header-rows: 1
@@ -490,10 +560,44 @@ instead.
      - ``mesh.pvplot(...)``, or ``triplot_mpl_mesh`` and ``triplot_mpl_data`` of
        ``sigmaepsilon.mesh.plotting`` for triangles with Matplotlib
    * - ``line_mesh.plot()``, ``line_mesh.plot(backend="plotly")``
-     - ``line_mesh.plot(backend="pyvista")``
+     - ``line_mesh.plot()`` (PyVista), or ``line_mesh.plot(backend="matplotlib")``
 
-``LineData.plot`` plots with Plotly by default. Called without a backend, it warns
-with a ``FutureWarning``: from 4.0 on the default backend is PyVista.
+In 3.8, ``LineData.plot`` plots with Plotly by default and warns with a
+``FutureWarning`` without a backend. From 4.0 on the default backend is PyVista, as for
+every mesh.
+
+
+Plotting backends
+=================
+
+*Changed in 4.0.* ``mesh.plot(backend=None, style="default", skip_unsupported=False,
+**kwargs)`` plots a mesh with one backend, every block with its style (see
+`Configuration of a block`_):
+
+- Without a backend, PyVista is used. If PyVista isn't installed, matplotlib is used
+  with a warning if it can draw every block, otherwise ``plot`` raises
+  ``ImportError``.
+- ``backend="matplotlib"`` draws 1d and 2d cells, on 3d axes if the points are not in
+  a plane z = 0, and returns the axes. It raises ``ValueError`` for 3d cells, naming
+  their blocks; ``skip_unsupported=True`` draws the rest.
+- ``mesh.pvplot(...)`` stays the shortcut for ``mesh.plot(backend="pyvista", ...)``.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``line_mesh.plot()`` (Plotly)
+     - ``line_mesh.plot()`` (PyVista), or ``line_mesh.plot(backend="matplotlib")``
+   * - ``mesh.plot(backend="vtk")`` of ``LineData``
+     - ``mesh.plot(backend="pyvista")``
+   * - ``triplot_mpl_mesh(triobj)`` for a mesh of triangles
+     - ``mesh.plot(backend="matplotlib")`` for any 1d and 2d cells
+
+A package draws its own cells with a renderer, ``@register_renderer("pyvista",
+celltype="MyCell")`` on a subclass of ``sigmaepsilon.mesh.plotting.Renderer``,
+registered in a module named by an entry point of the group
+``sigmaepsilon.mesh.renderers``.
 
 
 Labels
@@ -511,3 +615,49 @@ is an error. Give the class a label of its own:
 
    class SolidH8(H8):
        label = "H8_Solid"
+
+
+Files
+=====
+
+*New in 4.0.* A mesh is saved with ``save`` and loaded with ``load``, in the format
+named by the suffix of the file name: ``.npz``, which needs nothing else, or ``.h5``,
+which needs ``h5py`` (``pip install sigmaepsilon.mesh[hdf5]``). A file keeps the blocks
+and their classes, the configuration, the fields with their specs and the frames.
+Pickles are not compatible across major versions, so keep meshes in files:
+
+.. code-block:: python
+
+   import numpy as np
+   from sigmaepsilon.mesh import PolyData, PointData
+   from sigmaepsilon.mesh.cells import T3
+
+   mesh = PolyData(PointData(x=np.eye(3)), T3(topology=np.array([[0, 1, 2]])))
+   mesh.save("model.npz")
+   mesh = PolyData.load("model.npz")
+
+A package whose classes are saved in files names the module that defines them in an
+entry point of the group ``sigmaepsilon.mesh.classes``, so that a file opens with its
+classes without importing the package by hand. When it changes a core field it owns,
+it raises its ``__schema_version__`` and registers a migration with
+``@sigmaepsilon.mesh.io.migration(package, from_version, to_version)``.
+
+
+Exports to VTK and PyVista
+==========================
+
+*Changed in 4.0.* ``to_vtk()`` and ``to_pv()`` return one grid of the subtree instead
+of a list with a grid for each cell block: the points the cells use, the cells in tree
+order with their VTK cell types, and the user fields that every block has. The
+``deepcopy`` keyword is removed. ``multiblock=True`` still gives a grid for each block,
+named by the path of the block.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Old code
+     - New code
+   * - ``mesh.to_pv()[0]``, ``mesh.to_pv(multiblock=False)[0]``
+     - ``mesh.to_pv()``
+   * - ``mesh.to_pv(deepcopy=True)``, ``mesh.to_vtk(deepcopy=True)``
+     - ``mesh.to_pv()``, ``mesh.to_vtk()``: the arrays are always copied

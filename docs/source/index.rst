@@ -28,9 +28,7 @@
 .. _sigmaepsilon.mesh: https://sigmaepsilon.mesh.readthedocs.io/en/latest/
 .. _VTK: https://vtk.org/
 .. _PyVista: https://docs.pyvista.org/
-.. _K3D: http://k3d-jupyter.org/
 .. _Matplotlib: https://matplotlib.org/
-.. _Plotly: https://plotly.com/python/
 .. _Awkward: https://awkward-array.org/doc/main/
 .. _Pandas: https://vtk.org/
 .. _PyArrow: https://arrow.apache.org/docs/python/index.html
@@ -44,8 +42,8 @@
 
 The `sigmaepsilon.mesh`_ library aims to provide the tools to build and analyse polygonal meshes 
 with complex topologies. Meshes can be built like a dictionary, using arbitrarily nested layouts and 
-then be translated to other formats including `VTK`_ and `PyVista`_. For plotting, there is also 
-support for `K3D`_, `Matplotlib`_ and `Plotly`_.
+then be translated to other formats including `VTK`_ and `PyVista`_. Meshes are plotted with 
+`PyVista`_ or `Matplotlib`_.
 
 The data model is built around `Awkward`_, which makes it possible to attach nested, variable-sized 
 data to the points or the cells in a mesh, also providing interfaces to other popular libraries like 

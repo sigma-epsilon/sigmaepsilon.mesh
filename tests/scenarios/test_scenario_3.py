@@ -1,6 +1,7 @@
 import unittest, sys
 
 import numpy as np
+from sigmaepsilon.mesh.data import Style
 
 from sigmaepsilon.mesh import PolyData, PointData, LineData
 from sigmaepsilon.mesh.space import CartesianFrame
@@ -49,19 +50,19 @@ class TestScenario3(unittest.TestCase):
         # tetrahedra
         cdTET4 = TET4(topology=tTET4, frames=frame)
         mesh["tetra"] = PolyData(cdTET4)
-        mesh["tetra"].config["A", "color"] = "green"
+        mesh["tetra"].config.named_styles["A"] = Style(color="green")
 
         # hexahedra
         cdH8 = H8(topology=tH8, frames=frame)
         mesh["hex"] = PolyData(cdH8)
-        mesh["hex"].config["A", "color"] = "blue"
+        mesh["hex"].config.named_styles["A"] = Style(color="blue")
 
         # lines
         cdL2 = L2(topology=tL2, frames=frames_of_lines(coords, tL2), A=1.0)
         mesh["line"] = LineData(cdL2)
-        mesh["line"].config["A", "color"] = "red"
-        mesh["line"].config["A", "line_width"] = 3
-        mesh["line"].config["A", "render_lines_as_tubes"] = True
+        mesh["line"].config.named_styles["A"] = Style(
+            color="red", line_width=3, tube=True
+        )
 
         # finalize the mesh and lock the layout
         mesh.to_standard_form()
@@ -71,7 +72,7 @@ class TestScenario3(unittest.TestCase):
         mesh.plot(
             notebook=False,
             jupyter_backend="static",
-            config_key=["A"],
+            style="A",
             show_edges=True,
             theme="document",
             return_plotter=True,
@@ -87,13 +88,12 @@ class TestScenario3(unittest.TestCase):
 
         scalars_L2 = 100 * np.random.rand(len(cdL2))
         cdL2["scalars"] = scalars_L2
-        mesh["line"].config["B", "render_lines_as_tubes"] = True
-        mesh["line"].config["B", "line_width"] = 3
+        mesh["line"].config.named_styles["B"] = Style(line_width=3, tube=True)
 
         mesh.plot(
             notebook=False,
             jupyter_backend="static",
-            config_key=["A"],
+            style="A",
             cmap="plasma",
             show_edges=True,
             scalars="scalars",
@@ -110,7 +110,7 @@ class TestScenario3(unittest.TestCase):
         mesh.plot(
             notebook=False,
             jupyter_backend="static",
-            config_key=["A"],
+            style="A",
             show_edges=True,
             scalars=scalars,
             cmap="plasma",
@@ -137,7 +137,7 @@ class TestScenario3(unittest.TestCase):
         mesh.plot(
             notebook=False,
             jupyter_backend="static",
-            config_key=["B"],
+            style="B",
             cmap="plasma",
             show_edges=True,
             scalars="scalars",
@@ -149,7 +149,7 @@ class TestScenario3(unittest.TestCase):
         mesh.plot(
             notebook=False,
             jupyter_backend="static",
-            config_key=["A"],
+            style="A",
             show_edges=True,
             scalars=scalars,
             cmap="jet",
@@ -165,7 +165,7 @@ class TestScenario3(unittest.TestCase):
         mesh.plot(
             notebook=False,
             jupyter_backend="static",
-            config_key=["A"],
+            style="A",
             show_edges=True,
             scalars=scalars,
             cmap="jet",

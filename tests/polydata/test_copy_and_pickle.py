@@ -30,8 +30,6 @@ ROUND_TRIPS = {
     },
 }
 
-KEY = PolyData._pv_config_key_
-
 
 @pytest.fixture(params=ROUND_TRIPS.values(), ids=ROUND_TRIPS.keys())
 def round_trip(request):
@@ -59,14 +57,14 @@ def mesh() -> PolyData:
 
     beams = L2(topology=np.array([[0, 4], [4, 8], [2, 6]]), A=np.array([1.0, 2.0, 3.0]))
     mesh["parts", "beams"] = LineData(beams)
-    mesh["parts", "beams"].config[KEY]["color"] = "red"
+    mesh["parts", "beams"].config.style.color = "red"
+    mesh["parts"].config.attrs.t = 0.01
 
     x, triangles, _ = triangulate(size=(8, 6), shape=(3, 3))
     mesh["plate"] = TriMesh(
         PointData(x=x, frame=CartesianFrame(dim=3)), T3(topology=triangles, t=0.5)
     )
-    with pytest.warns(FutureWarning, match="items of a PolyData are blocks only"):
-        mesh["parts"]["material"] = {"name": "steel"}  # an item of 3.x, not of 4.0
+    mesh["parts"].config.attrs.supplier = {"name": "steel"}
     mesh.name = "structure"
     return mesh
 
@@ -99,6 +97,7 @@ def assert_same_mesh(a: PolyData, b: PolyData):
         assert x.address == y.address
         assert x.celltype is y.celltype
         assert x.config == y.config
+        assert x.config.local_values() == y.config.local_values()
 
         assert (x.pointdata is None) == (y.pointdata is None)
         if x.pointdata is not None:
@@ -120,7 +119,7 @@ def test_mesh(mesh: PolyData, round_trip):
     assert result is not mesh
     assert_same_mesh(mesh, result)
     assert result.name == "structure"
-    assert result["parts"]["material"] == {"name": "steel"}
+    assert result["parts"].config.attrs.supplier == {"name": "steel"}
 
 
 def test_links_point_into_the_copy(mesh: PolyData, round_trip):
@@ -143,8 +142,8 @@ def test_copy_is_independent(mesh: PolyData, round_trip):
 
     result.pointdata["temperature"] = np.zeros(12)
     result["parts", "solids"].celldata["density"] = np.zeros(2)
-    result["parts"]["material"]["name"] = "timber"
-    result["parts", "beams"].config[KEY]["color"] = "blue"
+    result["parts"].config.attrs.supplier["name"] = "timber"
+    result["parts", "beams"].config.style.color = "blue"
     del result["plate"]
     with pytest.warns(DeprecationWarning, match="removed in 4.0"):
         result.rotate("Space", [0, 0, 1.0], "XYZ")
@@ -154,8 +153,8 @@ def test_copy_is_independent(mesh: PolyData, round_trip):
     assert np.array_equal(mesh.pointdata.frame.axes, axes)
     assert np.array_equal(mesh.pointdata["temperature"], np.arange(12))
     assert np.array_equal(mesh["parts", "solids"].celldata["density"], [1, 2])
-    assert mesh["parts"]["material"] == {"name": "steel"}
-    assert mesh["parts", "beams"].config[KEY]["color"] == "red"
+    assert mesh["parts"].config.attrs.supplier == {"name": "steel"}
+    assert mesh["parts", "beams"].config.style.color == "red"
     assert "plate" in mesh
 
 
@@ -168,7 +167,9 @@ def test_copy_can_be_edited(mesh: PolyData, round_trip):
     result["new"] = TriMesh(PointData(x=x), T3(topology=triangles))
 
     assert np.array_equal(result["new"].pointdata.id, n_points + np.arange(len(x)))
-    assert np.array_equal(result["new"].celldata.id, n_cells + np.arange(len(triangles)))
+    assert np.array_equal(
+        result["new"].celldata.id, n_cells + np.arange(len(triangles))
+    )
     assert result.pointdata.x.flags.writeable == mesh.pointdata.x.flags.writeable
 
 
@@ -184,7 +185,7 @@ def test_block_becomes_the_root_of_a_new_mesh(mesh: PolyData, round_trip):
     result = round_trip(mesh["parts"])
 
     assert result.is_root() and result.key is None
-    assert list(result.keys()) == ["solids", "beams", "material"]
+    assert list(result.keys()) == ["solids", "beams"]
     assert np.array_equal(result["solids"].celldata.id, [0, 1])
     assert np.array_equal(result["beams"].celldata.id, [2, 3, 4])
     assert result.number_of_cells() == 5
@@ -278,4 +279,12 @@ def test_shallow_copy_shares_the_data(mesh: PolyData):
     assert list(result.keys()) == keys
     assert result.pointdata is mesh.pointdata
     assert result["plate"].celldata is mesh["plate"].celldata
-    assert result["parts"]["material"] is mesh["parts"]["material"]
+    assert result["parts"].config.attrs.supplier == {"name": "steel"}
+
+
+def test_items_of_3x_that_are_not_blocks_are_left_out(mesh: PolyData):
+    dict.__setitem__(mesh["parts"], "note", 5)  # as a pickle of 3.x has it
+    data = pickle.dumps(mesh)
+    with pytest.warns(UserWarning, match=r"The items \['note'\] of a pickled"):
+        result = pickle.loads(data)
+    assert list(result["parts"].keys()) == ["solids", "beams"]

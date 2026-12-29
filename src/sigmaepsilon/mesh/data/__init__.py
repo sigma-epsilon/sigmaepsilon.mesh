@@ -3,6 +3,7 @@ from .pointdata import PointData
 from .celldata import CellData, CellData1d, CellData2d, CellData3d
 from .linedata import LineData
 from .trimesh import TriMesh
+from .blockconfig import Attrs, Style, BlockConfig, Cascade
 from .._deprecation import deprecated_names
 
 __all__ = [
@@ -14,6 +15,10 @@ __all__ = [
     "PolyData",
     "LineData",
     "TriMesh",
+    "Attrs",
+    "Style",
+    "BlockConfig",
+    "Cascade",
     # deprecated, resolved by __getattr__
     # pylint: disable=undefined-all-variable
     "PolyCell",
