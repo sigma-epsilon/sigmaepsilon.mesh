@@ -45,3 +45,29 @@ def test_area_of_a_cell_in_the_xz_plane(celltype, topology, area):
     )
     assert np.allclose(mesh.celldata.areas(), [area])
     assert np.isclose(mesh.area(), area)
+
+
+def test_the_default_frames_fit_the_cells():
+    # the example of issue #196: no frames given, the cells get frames fitted to them
+    coords = SQUARE[:4]
+    mesh = PolyData(PointData(x=coords), Q4(topology=np.array([[0, 1, 2, 3]]), t=1.0))
+    assert np.allclose(mesh.celldata.areas(), [1.0])
+
+
+def test_a_tilted_cell():
+    coords = SQUARE[:4].copy()
+    coords[:, 1] = 0.5 * coords[:, 2]
+    mesh = PolyData(PointData(x=coords), Q4(topology=np.array([[0, 1, 2, 3]]), t=1.0))
+    assert np.allclose(mesh.celldata.areas(), [np.sqrt(1.25)])
+
+
+def test_pull_weights_of_cells_out_of_the_xy_plane():
+    # two cells perpendicular to the x-y plane, sharing an edge
+    coords = np.array(
+        [[0.0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1], [2, 0, 0], [2, 0, 1]]
+    )
+    topology = np.array([[0, 1, 2, 3], [1, 4, 5, 2]])
+    mesh = PolyData(PointData(x=coords), Q4(topology=topology, t=1.0))
+    mesh.celldata["values"] = np.array([0.0, 100.0])
+    pulled = mesh.pointdata.pull("values")
+    assert np.allclose(pulled, [0, 50, 50, 0, 100, 100])

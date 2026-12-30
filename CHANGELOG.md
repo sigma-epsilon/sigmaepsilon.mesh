@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `config_key` keyword of `pvplot` and `PolyData.plot`.
 - The support of K3D and Plotly, deprecated in 3.8: `PolyData.k3dplot`, `PolyData.to_k3d`, `sigmaepsilon.mesh.to_k3d`, `sigmaepsilon.mesh.io.to_k3d`, `sigmaepsilon.mesh.plotting.k3dplot`, the module `sigmaepsilon.mesh.plotting.plotly` with `plot_lines_plotly`, `scatter_lines_plotly`, `scatter_points_plotly` and `triplot_plotly`, `LineData.__plot_plotly__`, the backends `"k3d"` and `"plotly"` of `plot` (which raise a `ValueError`), and the flags `__hask3d__` and `__hasplotly__` of `sigmaepsilon.mesh.config`. K3D, Plotly and `sphinx-plotly-directive` are no longer in the dependency groups. The plotting notebook shows PyVista and Matplotlib.
 
+## [3.8.1] - 2026-12-29
+
 ### Fixed
 
 - The areas of 2d cells other than `T3` are measured in the frames of the cells, instead of on the x-y plane. A cell that wasn't parallel to the x-y plane got a wrong area, zero or negative for a cell perpendicular to it, and so did its volume and the weights of `pull` and `nodal_distribution_factors`.
