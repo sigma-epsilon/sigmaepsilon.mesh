@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file. If you are 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.8.1] - 2026-12-29
+
+### Fixed
+
+- The areas of 2d cells other than `T3` are measured in the frames of the cells, instead of on the x-y plane. A cell that wasn't parallel to the x-y plane got a wrong area, zero or negative for a cell perpendicular to it, and so did its volume and the weights of `pull` and `nodal_distribution_factors`.
+
 ## [3.8.0]
 
 ### Added
