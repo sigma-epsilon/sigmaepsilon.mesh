@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `PolyData.rotate`, `PolyData.spin`, `CellData._rotate_`, `PolyData.pim`, `PolyData.cim`, `PolyData.cell_ids()` and `PolyData.cell_indices()`.
 - The `FutureWarning` of a cell field with one value of shape `(nNE, ...)` per cell in `pull`: it is pulled as one value per cell.
 
+## [3.8.1] - 2026-12-29
+
 ### Fixed
 
 - The areas of 2d cells other than `T3` are measured in the frames of the cells, instead of on the x-y plane. A cell that wasn't parallel to the x-y plane got a wrong area, zero or negative for a cell perpendicular to it, and so did its volume and the weights of `pull` and `nodal_distribution_factors`.
