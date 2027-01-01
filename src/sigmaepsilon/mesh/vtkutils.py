@@ -6,8 +6,8 @@ from .config import __hasvtk__
 if __hasvtk__:
     import vtk
     from vtk.util.numpy_support import (
+        get_numpy_array_type,
         numpy_to_vtk as np2vtk,
-        numpy_to_vtkIdTypeArray as np2vtkId,
     )
     from vtk.numpy_interface import dataset_adapter as dsa
 
@@ -19,12 +19,17 @@ def mesh_to_vtkdata(coords, topo, deepcopy=True):
     vtkpoints = vtk.vtkPoints()
     vtkpoints.SetData(np2vtk(coords, deep=deepcopy))
     # cells
-    topo_vtk = np.concatenate(
-        (np.ones((topo.shape[0], 1), dtype=int) * topo.shape[1], topo), axis=1
-    ).ravel()
+    n_cells, n_nodes = topo.shape
+    id_type = get_numpy_array_type(vtk.VTK_ID_TYPE)
+    offsets = np.arange(n_cells + 1, dtype=id_type) * n_nodes
+    connectivity = topo.astype(id_type, order="C", casting="safe", copy=False).ravel()
     vtkcells = vtk.vtkCellArray()
-    vtkcells.SetNumberOfCells(topo.shape[0])
-    vtkcells.SetCells(topo.shape[0], np2vtkId(topo_vtk, deep=deepcopy))
+    # Use concrete integer arrays: VTK 9.3 rewraps vtkIdTypeArray in SetData,
+    # losing the reference to the NumPy buffer for shallow copies.
+    vtkcells.SetData(
+        np2vtk(offsets, deep=deepcopy, array_type=vtk.VTK_ID_TYPE_IMPL),
+        np2vtk(connectivity, deep=deepcopy, array_type=vtk.VTK_ID_TYPE_IMPL),
+    )
     # return points and cells
     return vtkpoints, vtkcells
 
